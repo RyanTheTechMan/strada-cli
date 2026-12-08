@@ -48,3 +48,7 @@ Use an empty destination on a mounted drive that the service user can write to. 
 - [Why the compatibility fixes are needed](docs/compatibility.md)
 
 **Tested configuration.** Debian 13 amd64, Debian Wine `10.0~repack-6`, Strada Windows helper `2026.12.3-1`, and an RTX 5090. On that stack the Mac played remote footage and successfully created proxies for real camera clips. Other versions and GPUs need their own validation.
+
+## License
+
+The original CLI, installer, and documentation in this repository are released under the [MIT License](LICENSE). The Wine and NVENC compatibility patches in `patches/` modify upstream projects and retain their respective upstream licenses. Strada, NVIDIA, Wine, and other third-party binaries are downloaded from their own distributors during installation and are not covered by this license.
