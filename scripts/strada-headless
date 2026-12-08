@@ -1,0 +1,129 @@
+#!/bin/sh
+set -eu
+
+if [ "$(id -u)" -eq 0 ]; then
+    printf '%s\n' 'Run this launcher as the Strada service account.' >&2
+    exit 2
+fi
+
+WINEPREFIX=${WINEPREFIX:-"$HOME/wineprefix"}
+WINEARCH=${WINEARCH:-win64}
+WINEDLLOVERRIDES=${WINEDLLOVERRIDES:-mscoree,mshtml=}
+WINEDEBUG=${WINEDEBUG:-fixme-all}
+STRADA_LOG=${STRADA_LOG:-info}
+export WINEPREFIX WINEARCH WINEDLLOVERRIDES WINEDEBUG STRADA_LOG
+
+wine=${STRADA_WINE64:-/usr/lib/wine/wine64}
+state=${STRADA_STATE_DIR:-"$HOME"}
+app=${STRADA_APP_DIR:-"$state/lab/extracted/lib/app"}
+runtime=${RUNTIME_DIRECTORY:-"$state/run"}
+pid_file="$runtime/agent.pid"
+launcher=$(realpath "$0")
+windows_dns_hostname=${STRADA_WINDOWS_DNS_HOSTNAME:-}
+
+windows_path() {
+    printf 'Z:%s' "$(printf '%s' "$1" | tr '/' '\\')"
+}
+
+health() {
+    "$wine" ./strada-helper.exe helper --socket '\\.\pipe\tech.strada' health
+}
+
+if [ ! -d "$WINEPREFIX/drive_c" ] || [ ! -f "$app/strada-helper.exe" ]; then
+    printf '%s\n' 'The configured Wine prefix or Strada helper is missing.' >&2
+    exit 2
+fi
+
+cd "$app"
+umask 077
+
+case "${1:-run}" in
+    run)
+        mkdir -p "$runtime"
+        exec 9>"$runtime/agent.lock"
+        if ! flock -n 9; then
+            printf '%s\n' 'The Strada launcher already holds the service lock.' >&2
+            exit 1
+        fi
+        if pgrep -u "$(id -u)" -f '(^|[./\\])strada-helper\.exe[[:space:]]+serve([[:space:]]|$)' >/dev/null; then
+            printf '%s\n' 'A Strada helper is already running under this account.' >&2
+            exit 1
+        fi
+        for dir in data cache logs home; do
+            mkdir -p "$state/$dir"
+        done
+        exec xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' "$launcher" serve-wine
+        ;;
+    serve-wine)
+        if [ -n "$windows_dns_hostname" ]; then
+            case "$windows_dns_hostname" in
+                -*|*-|*[!a-zA-Z0-9-]*)
+                    printf '%s\n' 'STRADA_WINDOWS_DNS_HOSTNAME must be a DNS hostname label.' >&2
+                    exit 2
+                    ;;
+            esac
+            if [ "${#windows_dns_hostname}" -gt 63 ]; then
+                printf '%s\n' 'STRADA_WINDOWS_DNS_HOSTNAME is longer than 63 characters.' >&2
+                exit 2
+            fi
+            "$wine" reg.exe add 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters' \
+                /v Hostname /t REG_SZ /d "$windows_dns_hostname" /f >/dev/null
+        fi
+        printf '%s\n' "$$" > "$pid_file"
+        exec "$wine" ./strada-helper.exe serve \
+            --data "$(windows_path "$state/data")" \
+            --cache "$(windows_path "$state/cache")" \
+            --log "$(windows_path "$state/logs")" \
+            --home "$(windows_path "$state/home")" \
+            --libs "$(windows_path "$app/lib")"
+        ;;
+    wait-ready)
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if timeout 3 "$wine" ./strada-helper.exe helper --socket '\\.\pipe\tech.strada' health >/dev/null 2>&1; then
+                exit 0
+            fi
+            sleep 1
+        done
+        printf '%s\n' 'The Strada health endpoint did not become ready.' >&2
+        exit 1
+        ;;
+    stop)
+        [ -f "$pid_file" ] || exit 0
+        read -r pid < "$pid_file"
+        case "$pid" in ''|*[!0-9]*|0|1) exit 1 ;; esac
+        [ -r "/proc/$pid/cmdline" ] || exit 0
+        if ! tr '\000' ' ' < "/proc/$pid/cmdline" |
+            grep -Eq '(^|[./\\])strada-helper\.exe[[:space:]]+serve([[:space:]]|$)'; then
+            exit 0
+        fi
+        kill -TERM "$pid"
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            kill -0 "$pid" 2>/dev/null || exit 0
+            sleep 1
+        done
+        ;;
+    health)
+        health
+        ;;
+    share)
+        directory=$(realpath -e -- "${2:?Supply an absolute media directory.}")
+        if [ ! -d "$directory" ] || [ ! -r "$directory" ] || [ ! -x "$directory" ]; then
+            printf '%s\n' 'The media directory must be readable and traversable by strada.' >&2
+            exit 2
+        fi
+        exec "$wine" ./strada-helper.exe helper --socket '\\.\pipe\tech.strada' \
+            add-shared-folder "$(windows_path "$directory")"
+        ;;
+    login)
+        client=${2:?Supply the absolute path to a local device-login client.}
+        if [ ! -f "$client" ] || [ ! -r "$client" ]; then
+            printf '%s\n' 'The device-login client must be readable by strada.' >&2
+            exit 2
+        fi
+        exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll login
+        ;;
+    *)
+        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|share DIRECTORY|login CLIENT]" >&2
+        exit 2
+        ;;
+esac

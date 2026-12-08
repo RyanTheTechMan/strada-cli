@@ -1,0 +1,31 @@
+# Compatibility notes
+
+The installer verifies all upstream archives with SHA-256. It extracts the official Velopack package and runs the installed helper directly under Wine64. Its modifications are local to this release and dedicated Wine prefix.
+
+| Component | Pinned version |
+| --- | --- |
+| Strada Windows helper | `2026.12.3-1` stable |
+| Debian amd64 Wine | `10.0~repack-6` |
+| SveSop CUDA and NVDEC wrappers | `nvidia-libs` v1.0.5 |
+| SveSop NVENC wrapper | `9f022e368e2534d8faae428c0687076456ef3da7`, built with the input-format patch |
+| NVIDIA Windows NVRTC | `12.9.86` |
+
+## DNS and playback
+
+The helper needs a synchronized clock to publish remote playback. Its Rust resolver uses the Windows IP Helper API to find DNS servers. The tested Wine build rejected a valid on-link IPv6 route with a prefix length of zero. The adapter API returned Win32 error 13, which prevented Strada from resolving its time server over HTTPS or NTP. The installer builds a matching application-local `iphlpapi.dll` that accepts this route. Wine loads it only for the helper session, and Strada uses its normal network and certificate verification. [Wine source release](https://dl.winehq.org/wine/source/10.0/)
+
+## CUDA and NVENC
+
+Strada ships a Windows build of GStreamer. The Wine wrappers connect its CUDA, NVDEC, and NVENC calls to the existing NVIDIA Linux driver in the guest. The pinned NVENC wrapper forwarded the query for supported input formats to a count-only API. GStreamer needs the actual list to register its NVIDIA encoder elements. The patch forwards the buffer and capacity to the correct API. NVIDIA’s Windows NVRTC DLLs let GStreamer compile CUDA conversion and scaling kernels on demand. [Wine NVIDIA wrappers](https://github.com/SveSop/nvidia-libs/tree/v1.0.5) · [NVENC wrapper source](https://github.com/SveSop/nvenc/tree/9f022e368e2534d8faae428c0687076456ef3da7) · [NVIDIA redistributable archives](https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvrtc/windows-x86_64/)
+
+On the RTX 5090, Strada’s GStreamer runtime produced HEVC with CUDA scaling and the NVIDIA encoder. The application also produced validated proxies from real camera footage requested from the Mac.
+
+## Why Create Proxies appears
+
+The pinned Windows helper removes its proxy-encoding capability during startup. The Mac uses the reported capability to decide whether to display **Create Proxies**. The installer checks for GPU access before applying the compatibility patch that preserves this capability. The patch is specific to the exact helper SHA-256, changes a single branch, and leaves Strada’s regular authentication and request handling in place. The installer keeps the original executable beside the prepared runtime. Choose `--stock-helper` on a fresh installation to use it directly.
+
+## Service and device name
+
+Systemd runs Strada as the dedicated guest user and restarts it on failure. Xvfb supplies a local display with TCP connections disabled. The Wine prefix and Strada state survive service restarts. Before starting the helper, the launcher writes the requested physical DNS hostname into this Wine prefix so Strada can read it during device enrollment.
+
+The compatibility files are fetched or built on the target guest. The source archive contains the installer, patches, launcher, service unit, and documentation. Each upstream component retains its own license.

@@ -1,0 +1,9 @@
+--- a/dlls/nvencodeapi/nvencodeapi.c
++++ b/dlls/nvencodeapi/nvencodeapi.c
+@@ -76,5 +76,5 @@ static NVENCSTATUS WINAPI NvEncGetInputFormats(void *encoder, GUID encodeGUID, NV
+                                                uint32_t inputFmtArraySize, uint32_t *inputFmtCount)
+ {
+     TRACE("(%p, %s, %p)\n", encoder, debugstr_guid(&encodeGUID), inputFmtCount);
+-    return origFunctions.nvEncGetInputFormatCount(encoder, encodeGUID, inputFmtCount);
++    return origFunctions.nvEncGetInputFormats(encoder, encodeGUID, inputFmts, inputFmtArraySize, inputFmtCount);
+ }

@@ -1,0 +1,48 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage: sudo strada-headlessctl status
+       sudo strada-headlessctl share /path/to/media
+       sudo strada-headlessctl login /path/to/operator-login-client.exe
+USAGE
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    status) [[ $# = 1 ]] || { usage >&2; exit 2; } ;;
+    share|login) [[ $# = 2 && $2 = /* ]] || { usage >&2; exit 2; } ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+if (( EUID != 0 )); then
+    printf '%s\n' 'Run this command as root inside the LXC.' >&2
+    exit 2
+fi
+if ! systemctl is-active --quiet strada.service; then
+    printf '%s\n' 'strada.service is not running. Check systemctl status strada.service.' >&2
+    exit 1
+fi
+
+run_as_strada() {
+    systemd-run --quiet --wait --pipe --collect \
+        --property=User=strada --property=Group=strada --property=NoNewPrivileges=yes \
+        --property=EnvironmentFile=/etc/strada-headless/strada.env \
+        /usr/local/libexec/strada-headless "$@"
+}
+
+if [[ $1 = status ]]; then
+    run_as_strada health | python3 -c '
+import json
+import sys
+
+health = json.load(sys.stdin)
+for key in ("agentVersion", "authenticated", "websocketConnected", "irohConnected"):
+    if key in health:
+        print(f"{key}={json.dumps(health[key])}")
+print("helperReady=true")
+'
+else
+    run_as_strada "$@"
+fi
