@@ -55,7 +55,7 @@ To update the CLI and its compatibility scripts from a newer checkout, run `./sc
 
 First-time enrollment requires your Strada account and browser approval. Setup installs the Windows helper. Terminal sign-in uses a separate, trusted Windows account client supplied by the operator. The client must implement `-pipe PIPE -dll DLL login` and be readable by the service user.
 
-Pass `--account-client /path/to/account-client.exe` to install the client at `/etc/strada-headless/account-client.exe`. Then `strada-cli login` can use it automatically. Setup asks whether to log in immediately and prints the command to use later if you skip. Once Strada confirms sign-in, the CLI shows the cache and folder-sharing commands.
+Pass `--account-client /path/to/account-client.exe` to install the client at `/etc/strada-headless/account-client.exe`. Then `strada-cli login` can use it automatically. Setup defaults to Yes when it asks whether to log in immediately and prints the command to use later if you skip. Once Strada confirms sign-in, the CLI shows the cache and folder-sharing commands.
 
 ```sh
 strada-cli rename Media-Server
@@ -104,7 +104,7 @@ Use `strada-cli stop` and `strada-cli start` to control the running service. To 
 
 | Location | Contents |
 | --- | --- |
-| `/opt/strada-headless/releases/` | Prepared Windows runtimes and compatibility modules |
+| `/opt/strada-cli/releases/` | Prepared Windows runtimes and compatibility modules. Earlier installs continue to use their existing runtime path. |
 | `/usr/local/libexec/strada-cli/` | Installed support files for updates and service configuration |
 | `/etc/strada-headless/strada.env` | Service configuration |
 | `/var/lib/strada/` | Local registration, Wine prefix, data, cache, and app logs |

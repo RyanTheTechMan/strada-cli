@@ -4,7 +4,12 @@ strada_download_url=https://download.strada.tech/langohr/stable
 
 downloads=/var/cache/strada-headless/downloads
 state=/var/lib/strada
-managed=/opt/strada-headless
+managed=/opt/strada-cli
+legacy_managed=/opt/strada-headless
+if [[ ! -e $managed/install && ! -L $managed/install &&
+    ( -e $legacy_managed/install || -L $legacy_managed/install ) ]]; then
+    managed=$legacy_managed
+fi
 marker=$managed/install
 service_account=$managed/service-account
 config=/etc/strada-headless/strada.env

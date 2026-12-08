@@ -110,10 +110,10 @@ printf 'Building the NVENC wrapper\n'
     patch --batch --forward -p1 < "$repo_dir/patches/nvenc-input-formats.patch"
     export PATH="/usr/lib/wine:$PATH"
     meson setup --cross-file build-wine64.txt --buildtype release --strip \
-        --prefix "$work_dir/nvenc-install" --libdir x64 build
-    ninja -j "${JOBS:-4}" -C build install
+        --prefix /opt/strada-cli --libdir x64 build
+    DESTDIR="$work_dir/nvenc-install" ninja -j "${JOBS:-4}" -C build install
 )
-install -m 0644 -- "$work_dir/nvenc-install/x64/nvencodeapi64.dll.so" "$compat/nvencodeapi64.dll"
+install -m 0644 -- "$work_dir/nvenc-install/opt/strada-cli/x64/nvencodeapi64.dll.so" "$compat/nvencodeapi64.dll"
 
 nvrtc_archive=cuda_nvrtc-windows-x86_64-12.9.86-archive
 fetch "$nvrtc_archive.zip" "https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvrtc/windows-x86_64/$nvrtc_archive.zip" \

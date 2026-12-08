@@ -246,21 +246,8 @@ exec 9>&-
 printf '\nStrada is installed.\n'
 if grep -Fxq 'authenticated=true' <<< "$status"; then
     print_signed_in_commands
-elif [[ -t 0 && $assume_yes = false ]]; then
-    while true; do
-        read -r -p 'Do you want to log in now? [y/N] ' reply || reply=
-        case "${reply,,}" in
-            y|yes)
-                /usr/local/bin/strada-cli login || print_login_command
-                break
-                ;;
-            ''|n|no)
-                print_login_command
-                break
-                ;;
-            *) printf '%s\n' 'Answer yes or no.' >&2 ;;
-        esac
-    done
+elif [[ -t 0 && $assume_yes = false ]] && confirm_default_yes "Do you want to log in now?"; then
+    /usr/local/bin/strada-cli login || print_login_command
 else
     print_login_command
 fi
