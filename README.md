@@ -4,6 +4,9 @@ Run the Strada Windows helper under Wine on Debian Linux or in an unprivileged P
 
 ## Quick start
 
+> [!IMPORTANT]
+> This repository does not provide the Strada authentication RPC client (`strada-rpc.exe`). You can install the CLI and start the helper, but you cannot sign in or use Strada on a fresh installation until you supply your own copy of `strada-rpc.exe`.
+
 Start on Debian 13 amd64 with systemd and working `nvidia-smi`. With `curl` installed, paste this as root on the Linux machine or inside the LXC.
 
 ```sh
@@ -20,12 +23,12 @@ The installer automatically downloads and verifies the latest stable Windows pac
 
 If you already have a [Windows setup EXE](https://download.strada.tech/langohr/stable/Strada-stable-Setup.exe), you can use it with `./install.sh --installer /path/to/Strada-stable-Setup.exe`. The installer verifies the embedded package against Strada's stable feed before extracting it.
 
-Setup offers to log in once the helper is ready. Press Enter to accept the default Yes, or enter `n` to skip. Terminal sign-in requires a personally supplied Windows account client. Pass `--account-client FILE` during setup to install your copy, or pass its path to `strada-cli login` later. After Strada confirms sign-in, the CLI shows commands for moving the cache and sharing a folder.
+Setup offers to log in once the helper is ready. Press Enter to accept the default Yes, or enter `n` to skip. Pass `--account-client /path/to/strada-rpc.exe` during setup to install your copy, or pass its path to `strada-cli login` later. After Strada confirms sign-in, the CLI shows commands for moving the cache and sharing a folder.
 
 Use `strada-cli` from any directory.
 
 ```sh
-strada-cli login /path/to/account-client.exe
+strada-cli login /path/to/strada-rpc.exe
 strada-cli status
 strada-cli share '/mnt/media/Project Test'
 strada-cli update
