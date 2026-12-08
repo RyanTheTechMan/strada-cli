@@ -3,13 +3,13 @@
 set -Eeuo pipefail
 umask 022
 
-repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 . "$repo_dir/scripts/deployment.sh"
 installer=
 
 usage() {
     cat <<'USAGE'
-Usage: sudo ./update.sh [--installer FILE] [--downloads DIRECTORY]
+Usage: sudo strada-cli update [--installer FILE] [--downloads DIRECTORY]
 
 Update an installation created by install.sh to Strada's latest stable release.
 An active service restarts only if files change. The original install mode,
@@ -59,15 +59,6 @@ changing=false
 was_active=false
 targets=()
 
-replace_file() {
-    local source=$1 destination=$2 temporary
-    temporary=$(mktemp -- "${destination%/*}/.strada-update.XXXXXXXX") || return 1
-    if ! cp -p -- "$source" "$temporary" || ! mv -fT -- "$temporary" "$destination"; then
-        rm -f -- "$temporary"
-        return 1
-    fi
-}
-
 set_wine_links() {
     local release=$1 dll
     for dll in "${compat_dlls[@]}"; do
@@ -94,7 +85,7 @@ finish() {
         systemctl daemon-reload || rollback_error=1
         if "$was_active"; then
             systemctl reset-failed strada.service || true
-            systemctl start strada.service && /usr/local/bin/strada-headlessctl status || rollback_error=1
+            systemctl start strada.service && "$repo_dir/scripts/strada-cli" status || rollback_error=1
         fi
         if (( rollback_error )); then
             printf 'Check the service and saved files in %s. Automatic recovery did not complete.\n' "$work" >&2
@@ -192,7 +183,7 @@ fi
 systemctl daemon-reload
 if "$was_active"; then
     systemctl start strada.service
-    /usr/local/bin/strada-headlessctl status
+    /usr/local/bin/strada-cli status
 fi
 changing=false
 printf 'Updated Strada to %s (%s).\n' "$version" "$mode"

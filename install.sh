@@ -8,13 +8,14 @@ repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 mode=proxy
 device_name=
 installer=
+assume_yes=false
 
 usage() {
     cat <<'USAGE'
-Usage: sudo ./install.sh [--name DNS_LABEL] [--stock-helper] [--installer FILE]
+Usage: sudo ./install.sh [--name DNS_LABEL] [--stock-helper] [--installer FILE] [--yes]
                          [--downloads DIRECTORY]
 
-Install Strada in a fresh Debian 13 amd64 LXC with working NVIDIA passthrough.
+Install Strada on Debian 13 amd64 with working NVIDIA access.
 Installs the latest stable Windows helper. Use --stock-helper to keep the
 official executable unchanged on builds with a verified proxy fix.
 USAGE
@@ -23,6 +24,7 @@ USAGE
 while (( $# )); do
     case "$1" in
         -h|--help) usage; exit 0 ;;
+        -y|--yes) assume_yes=true; shift ;;
         --stock-helper) mode=stock; shift ;;
         --name|--installer|--downloads)
             (( $# >= 2 )) && [[ -n $2 && $2 != --* ]] || fail "Missing value for $1"
@@ -37,11 +39,8 @@ while (( $# )); do
 done
 
 require_guest
-if [[ -n $device_name && ! $device_name =~ ^[[:alnum:]]([[:alnum:]-]{0,61}[[:alnum:]])?$ ]]; then
-    fail "The device name must be a single DNS label using ASCII letters, numbers, or hyphens."
-fi
-if [[ -n $device_name && $device_name = *[^a-zA-Z0-9-]* ]]; then
-    fail "The device name must be ASCII."
+if [[ -n $device_name ]]; then
+    validate_device_name "$device_name"
 fi
 
 lock_deployment
@@ -51,7 +50,7 @@ if [[ -f $marker ]]; then
     [[ $installed_mode = "$mode" ]] ||
         fail "The existing installation uses $installed_mode mode. Use its original install options."
     [[ -z $device_name || $device_name = "$installed_name" ]] ||
-        fail "For an existing installation, change STRADA_WINDOWS_DNS_HOSTNAME in $config."
+        fail "For an existing installation, use strada-cli rename NAME."
     device_name=$installed_name
 elif [[ -e $config || -e /etc/systemd/system/strada.service || -e $state/wineprefix ||
         -e $state/data || -e /usr/local/libexec/strada-headless ]] ||
@@ -68,6 +67,16 @@ for lib in libcuda.so.1 libnvidia-encode.so.1 libnvcuvid.so.1; do
         fail "The guest cannot find $lib. Complete the existing NVIDIA setup first."
 done
 
+create_user=false
+if ! id strada >/dev/null 2>&1; then
+    confirm_default_yes "Create the dedicated strada user with NVIDIA video access?" ||
+        fail "Create the unprivileged strada account with home $state before continuing."
+    create_user=true
+else
+    [[ $(id -u strada) != 0 && $(getent passwd strada | cut -d: -f6) = "$state" ]] ||
+        fail "The existing strada account must be unprivileged and use home $state."
+fi
+
 if [[ ! -f $marker ]]; then
     printf 'Installing Debian Wine and build dependencies\n'
     apt-get update
@@ -81,16 +90,16 @@ require_wine
 resolve_release
 runtime=$managed/releases/$release-$mode
 if [[ -f $marker && $installed_release != "$release" ]]; then
-    fail "A different build is installed. Run ./update.sh to apply the latest stable release."
+    fail "A different build is installed. Run ./scripts/strada-cli update from this checkout."
 fi
 
-if ! id strada >/dev/null 2>&1; then
+if "$create_user"; then
     useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin strada
 fi
-[[ $(getent passwd strada | cut -d: -f6) = "$state" ]] ||
-    fail "The existing strada account uses a different home directory."
 for group in video render; do
-    if getent group "$group" >/dev/null && ! id -Gn strada | tr ' ' '\n' | grep -Fxq "$group"; then
+    if getent group "$group" >/dev/null &&
+        ! id -Gn strada | tr ' ' '\n' | grep -Fxq "$group" &&
+        { "$create_user" || confirm_default_yes "Add the existing strada user to $group for GPU access?"; }; then
         usermod -aG "$group" strada
     fi
 done
@@ -132,6 +141,7 @@ HOME=$state
 WINEPREFIX=$state/wineprefix
 WINEARCH=win64
 STRADA_STATE_DIR=$state
+STRADA_CACHE_DIR=$state/cache
 STRADA_APP_DIR=$runtime/app
 STRADA_WINE64=$wine
 STRADA_WINDOWS_DNS_HOSTNAME=$device_name
@@ -146,12 +156,12 @@ fi
 "$repo_dir/scripts/install-strada-service.sh"
 systemctl daemon-reload
 systemctl enable --now strada.service
-/usr/local/bin/strada-headlessctl status
+/usr/local/bin/strada-cli status
 report_proxy_mode
 
 cat <<'NEXT'
 
 Strada is installed. For first-time OAuth access, see the sign-in section
 in docs/installation.md. After signing in, export a media directory with
-  sudo strada-headlessctl share /path/to/media
+  sudo strada-cli share /path/to/media
 NEXT

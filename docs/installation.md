@@ -2,21 +2,23 @@
 
 ## Prerequisites
 
-- A fresh unprivileged Debian 13 amd64 Proxmox LXC booted with systemd.
-- NVIDIA devices and driver libraries already exposed to the guest. `nvidia-smi -L` must work, and the guest needs 64-bit `libcuda.so.1`, `libnvidia-encode.so.1`, and `libnvcuvid.so.1`. The installer tests GPU access again as the service user.
+- A Debian 13 amd64 machine or unprivileged Proxmox LXC running systemd.
+- Working NVIDIA devices and driver libraries. `nvidia-smi -L` must work, and the system needs 64-bit `libcuda.so.1`, `libnvidia-encode.so.1`, and `libnvcuvid.so.1`. The installer tests GPU access again as the service user.
 - Outbound access to Strada’s stable release feed, Debian package repositories, and the compatibility downloads. Allow several gigabytes for build dependencies, cached downloads, temporary build files, and the Wine prefix. Allow additional space for media and proxy files.
-- A media path visible inside the guest that the `strada` user can traverse and read. Set directory permissions for proxy writes as needed.
+- A media path visible to the Linux machine or LXC that the `strada` user can traverse and read.
 
-## Install inside the LXC
+## Install on Linux
 
-Copy or clone this repository to the guest. For a private GitHub repository, you can download the source archive on a computer that already has access and copy the extracted directory to the LXC.
+Copy or clone this repository to the Debian machine or LXC. You can download the private source archive on a computer that already has access and copy the extracted directory to the target.
 
 ```sh
-cd /path/to/strada-headless
+cd /path/to/strada-cli
 ./install.sh
 ```
 
-Run the command as root. It installs the newest full package in Strada’s Windows stable feed and checks its SHA-256 against the feed. The installation creates a dedicated unprivileged `strada` account and provisions a 64-bit Wine prefix, a private Xvfb display, and `strada.service`. Systemd starts the service now and on subsequent guest boots. [Official Windows release feed](https://download.strada.tech/langohr/stable/releases.stable.json)
+Run the command as root. It installs the newest full package in Strada’s Windows stable feed and checks its SHA-256 against the feed. Setup asks to create the unprivileged `strada` account with GPU group access. The default is yes. If the account already exists, setup reuses it and asks before adding missing `video` or `render` access. The helper and account client run as this user. [Official Windows release feed](https://download.strada.tech/langohr/stable/releases.stable.json)
+
+The installer provisions a dedicated 64-bit Wine prefix and a private Xvfb display. Systemd starts `strada.service` now and on subsequent boots.
 
 Use `./install.sh --help` for the supported options.
 
@@ -26,51 +28,77 @@ Use `./install.sh --help` for the supported options.
 | `--stock-helper` | Install the original Windows helper with the networking and GPU compatibility fixes. The Mac may hide **Create Proxies** in this mode. |
 | `--installer FILE` | Use a local copy of the current full Windows `.nupkg` package. It must match the SHA-256 in the stable feed. |
 | `--downloads DIRECTORY` | Use a different root-controlled cache for the original upstream archives. |
+| `--yes` | Accept setup defaults without prompting. Setup also uses those defaults when it runs without a terminal. |
 
 Rerun the same command after a failed download or build. A successful rerun reuses the managed Wine prefix, service configuration, and login. The installer stops if it detects an installation it did not create.
 
-## Update inside the LXC
+## Update
 
-From the project directory in the guest, run as root.
+From any directory, run as root.
 
 ```sh
-./update.sh
+strada-cli update
 ```
 
 The updater checks the stable feed and stages the newest release before changing the running service. It preserves the install mode, configured device name, Wine prefix, and Strada data. An active service restarts if files change, and the updater restores the previous runtime and service files if startup or the health check fails. A stopped service stays stopped.
 
 Use systemd drop-ins for local service settings so the updater can replace the packaged unit. `--installer FILE` and `--downloads DIRECTORY` work as they do for installation. If the latest package is already installed and the service files match, the updater exits without restarting.
 
-## Sign in and share media
+To update the CLI and its compatibility scripts from a newer checkout, run `./scripts/strada-cli update` from that checkout. Use the same command to adopt the CLI on an installation created by an earlier version of this project.
 
-First-time enrollment requires your Strada account and browser approval. The tested Windows helper has no documented headless sign-in command. If you have a trusted device-login client that accepts `-pipe PIPE -dll DLL login`, copy it to a path readable by `strada`, then run the command as root and follow the browser prompt. This repository requires you to supply that client separately.
+## Manage the account and device name
+
+First-time enrollment requires your Strada account and browser approval. Supply a trusted Windows account client that implements `-pipe PIPE -dll DLL login` and is readable by the `strada` service user. To use `strada-cli login` without a path, put that client at `/etc/strada-headless/account-client.exe`.
 
 ```sh
-strada-headlessctl login /path/to/device-login-client.exe
-strada-headlessctl status
-strada-headlessctl share '/mnt/media/Project Test'
+strada-cli rename Media-Server
+strada-cli login /path/to/account-client.exe
+strada-cli sign-out /path/to/account-client.exe
 ```
 
-Set the device name before enrollment. In testing, changing Wine’s name took effect when Strada registered the device with that name. An existing Strada device label may retain its earlier value.
+`sign-out` calls the client’s `logout` action. It requires a client that implements that action. The tested Windows helper exposes neither operation in its built-in CLI.
 
-The `share` command calls the Windows helper’s built-in share command for the specified directory. It resolves the path inside the guest and runs with the `strada` account’s permissions. On the Mac, look for the new device, open the share, and play a video. To generate proxies for footage in nested camera directories, open the context menu on the parent footage folder and choose **Create Proxies**. Check the Proxies panel for completion and play a generated proxy.
+`rename` changes the Wine name Strada reads at enrollment and restarts the helper if it is running. The guest hostname and registration stay intact. Strada may retain the original name of an already enrolled device. Set the name before first login to have it picked up at enrollment.
+
+## Share media
+
+```sh
+strada-cli share '/mnt/media/Project Test'
+strada-cli unshare '/mnt/media/Project Test'
+```
+
+Both commands use the Windows helper’s built-in share operations. For a mounted drive, use its Linux path as seen by the machine running Strada. The `strada` account needs read access to the directory and traversal access to its parents. `unshare` removes the Strada share while keeping the media directory. On the Mac, look for the new device, open the share, and play a video. To generate proxies for footage in nested camera directories, open the context menu on the parent footage folder and choose **Create Proxies**.
+
+## Change cache storage
+
+```sh
+strada-cli cache path
+strada-cli cache set '/mnt/fast-storage/Strada Cache'
+strada-cli cache move '/mnt/another-drive/Strada Cache'
+```
+
+`set` tells the Windows helper to use the destination through its built-in `--cache` option. `move` copies the old cache into an empty destination before switching and keeps the original copy for recovery. Allow time for the copy while an active service is stopped. The destination needs to be writable by `strada` and mounted before the service starts. The Wine prefix, account data, and shared media stay in their original locations.
+
+For a root-owned mount, create a dedicated subdirectory with `install -d -m 0750 -o strada -g strada '/mnt/fast-storage/Strada Cache'` before selecting it.
+
+The setting affects helper-managed storage on this Linux machine. To change cache and pins stored by another device such as your Mac, use that device’s Strada settings. In the tested Premiere Pro layout, Strada presented proxies in a `Proxies` folder next to the source folder. That presentation is separate from the helper’s cache path. [Strada’s cache and pin features](https://strada.tech/pricing)
 
 ## Check the service
 
 ```sh
-systemctl is-active strada.service
-systemctl is-enabled strada.service
-strada-headlessctl status
-journalctl -u strada.service -n 50
+strada-cli status
+strada-cli logs --follow
+strada-cli restart
 ```
 
 A ready helper before enrollment is expected to be unauthenticated. If playback fails after a disconnect, reopen the preview after the service reconnects. If the Mac hides **Create Proxies**, check whether setup reported the official proxy behavior for this helper build, and confirm that the folder belongs to the new device and is writable where Strada saves proxies. To check active encode utilization during a job, run `nvidia-smi --query-gpu=name,utilization.encoder --format=csv -l 1` inside the guest.
 
-To stop serving files and disable startup, run `systemctl disable --now strada.service`. To reenable it, run `systemctl enable --now strada.service`.
+Use `strada-cli stop` and `strada-cli start` to control the running service. To also disable startup at boot, use `systemctl disable --now strada.service`. Reenable it with `systemctl enable --now strada.service`.
 
 | Location | Contents |
 | --- | --- |
 | `/opt/strada-headless/releases/` | Prepared Windows runtimes and compatibility modules |
+| `/usr/local/libexec/strada-cli/` | Installed support files for updates and service configuration |
 | `/etc/strada-headless/strada.env` | Service configuration |
 | `/var/lib/strada/` | Local registration, Wine prefix, data, cache, and app logs |
 | `/var/cache/strada-headless/downloads/` | Upstream archive cache |

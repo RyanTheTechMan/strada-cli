@@ -32,6 +32,17 @@ install_if_missing() {
 }
 
 install_if_missing 0755 "$source_dir/scripts/strada-headless" /usr/local/libexec/strada-headless
-install_if_missing 0755 "$source_dir/scripts/strada-headlessctl" /usr/local/bin/strada-headlessctl
+install_if_missing 0755 "$source_dir/scripts/strada-cli" /usr/local/bin/strada-cli
 install_if_missing 0644 "$source_dir/systemd/strada.service" /etc/systemd/system/strada.service
 install_if_missing 0644 "$source_dir/config/strada.env.example" /etc/strada-headless/strada.env.example
+
+bundle=/usr/local/libexec/strada-cli
+for file in scripts/build-runtime.sh scripts/build-wine-iphlpapi.sh scripts/cache-strada.sh scripts/install-strada-service.sh \
+    scripts/strada-cli scripts/strada-headless scripts/update-strada.sh; do
+    install_if_missing 0755 "$source_dir/$file" "$bundle/$file"
+done
+for file in scripts/deployment.sh scripts/enable-proxy-capability.py scripts/extract_strada.py \
+    scripts/strada-release.py config/strada.env.example systemd/strada.service \
+    patches/nvenc-input-formats.patch; do
+    install_if_missing 0644 "$source_dir/$file" "$bundle/$file"
+done

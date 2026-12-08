@@ -17,6 +17,7 @@ FILES = {
     "patches/nvenc-input-formats.patch",
     "scripts/build-runtime.sh",
     "scripts/build-wine-iphlpapi.sh",
+    "scripts/cache-strada.sh",
     "scripts/deployment.sh",
     "scripts/enable-proxy-capability.py",
     "scripts/extract_strada.py",
@@ -24,23 +25,24 @@ FILES = {
     "scripts/install-strada-service.sh",
     "scripts/package-strada-headless.py",
     "scripts/strada-headless",
-    "scripts/strada-headlessctl",
+    "scripts/strada-cli",
     "scripts/strada-release.py",
+    "scripts/update-strada.sh",
     "scripts/wine-network-probe.go",
     "systemd/strada.service",
-    "update.sh",
 }
 EXECUTABLES = {
     "install.sh",
     "scripts/build-runtime.sh",
     "scripts/build-wine-iphlpapi.sh",
+    "scripts/cache-strada.sh",
     "scripts/enable-proxy-capability.py",
     "scripts/extract_strada.py",
     "scripts/install-strada-service.sh",
     "scripts/package-strada-headless.py",
     "scripts/strada-headless",
-    "scripts/strada-headlessctl",
-    "update.sh",
+    "scripts/strada-cli",
+    "scripts/update-strada.sh",
 }
 
 
@@ -56,7 +58,7 @@ def main():
         with gzip.GzipFile(fileobj=output, filename="", mode="wb", mtime=0) as compressed:
             with tarfile.open(fileobj=compressed, mode="w") as archive:
                 for dest, contents in sources:
-                    entry = tarfile.TarInfo(f"strada-headless/{dest}")
+                    entry = tarfile.TarInfo(f"strada-cli/{dest}")
                     entry.mode = 0o755 if dest in EXECUTABLES else 0o644
                     entry.size = len(contents)
                     archive.addfile(entry, BytesIO(contents))

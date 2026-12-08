@@ -1,4 +1,4 @@
-# Shared setup for install.sh and update.sh.
+# Shared setup for install.sh and the installed CLI.
 wine_version=10.0~repack-6
 strada_download_url=https://download.strada.tech/langohr/stable
 
@@ -16,16 +16,46 @@ fail() {
 }
 
 require_guest() {
-    (( EUID == 0 )) || fail "Run this command as root inside the LXC."
+    (( EUID == 0 )) || fail "Run this command as root on the Debian installation."
     . /etc/os-release
     [[ $ID = debian && $VERSION_ID = 13 && $(dpkg --print-architecture) = amd64 ]] ||
         fail "This build requires Debian 13 amd64."
     [[ -d /run/systemd/system ]] || fail "Start the guest with systemd first."
 }
 
+confirm_default_yes() {
+    local answer
+    if [[ ! -t 0 || ${assume_yes:-false} = true ]]; then
+        return 0
+    fi
+    while true; do
+        read -r -p "$1 [Y/n] " answer || return 1
+        case "${answer,,}" in
+            ''|y|yes) return 0 ;;
+            n|no) return 1 ;;
+        esac
+        printf '%s\n' 'Answer yes or no.' >&2
+    done
+}
+
 lock_deployment() {
     exec 9>/run/lock/strada-headless-install.lock
-    flock -n 9 || fail "A Strada install or update is already running."
+    flock -n 9 || fail "A Strada install, update, or configuration change is already running."
+}
+
+validate_device_name() {
+    local LC_ALL=C
+    [[ $1 =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] ||
+        fail "Use a single DNS label of up to 63 ASCII letters, numbers, or hyphens for the device name."
+}
+
+replace_file() {
+    local source=$1 destination=$2 temporary
+    temporary=$(mktemp -- "${destination%/*}/.strada-cli.XXXXXXXX") || return 1
+    if ! cp -p -- "$source" "$temporary" || ! mv -fT -- "$temporary" "$destination"; then
+        rm -f -- "$temporary"
+        return 1
+    fi
 }
 
 require_wine() {

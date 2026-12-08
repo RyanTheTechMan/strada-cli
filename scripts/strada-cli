@@ -1,0 +1,173 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage: sudo strada-cli COMMAND [ARGUMENTS]
+
+  update [OPTIONS]        Install the latest stable Strada release
+  login [CLIENT.exe]      Authorize this helper in a browser
+  sign-out [CLIENT.exe]   Sign out using a client that supports logout
+  rename NAME             Set the Wine name used for Strada enrollment
+  share DIRECTORY         Share a media directory
+  unshare DIRECTORY       Stop sharing a media directory
+  cache [path|set|move]    Show, set, or move the helper cache
+  status                  Show helper health and connection status
+  start | stop | restart  Control the local Strada service
+  logs [--follow]         Show recent service logs
+
+Use absolute paths for a media directory or a local account client.
+USAGE
+}
+
+command=${1:-help}
+case "$command" in
+    -h|--help|help) usage; exit 0 ;;
+    update|cache) ;;
+    status|start|stop|restart) [[ $# = 1 ]] || { usage >&2; exit 2; } ;;
+    rename) [[ $# = 2 ]] || { usage >&2; exit 2; } ;;
+    share|unshare) [[ $# = 2 && $2 = /* ]] || { usage >&2; exit 2; } ;;
+    login|logout|sign-out) [[ $# = 1 || ( $# = 2 && $2 = /* ) ]] || { usage >&2; exit 2; } ;;
+    logs) [[ $# = 1 || ( $# = 2 && $2 = --follow ) ]] || { usage >&2; exit 2; } ;;
+    *) usage >&2; exit 2 ;;
+esac
+shift
+
+if [[ ( $command = update || $command = cache ) && ( ${1:-} = -h || ${1:-} = --help ) ]]; then
+    help_only=true
+else
+    help_only=false
+fi
+if (( EUID != 0 )) && ! "$help_only"; then
+    printf '%s\n' 'Run this command as root on the Debian installation.' >&2
+    exit 2
+fi
+
+script_dir=$(dirname -- "$(realpath -- "$0")")
+if [[ $script_dir = /usr/local/bin ]]; then
+    repo_dir=/usr/local/libexec/strada-cli
+else
+    repo_dir=$(CDPATH='' cd -- "$script_dir/.." && pwd)
+fi
+if [[ ! -r $repo_dir/scripts/deployment.sh ]]; then
+    printf '%s\n' 'The Strada CLI support files are missing. Run setup from the project checkout.' >&2
+    exit 1
+fi
+. "$repo_dir/scripts/deployment.sh"
+
+run_as_strada() {
+    systemd-run --quiet --wait --pipe --collect \
+        --property=User=strada --property=Group=strada --property=NoNewPrivileges=yes \
+        --property=EnvironmentFile="$config" \
+        /usr/local/libexec/strada-headless "$@"
+}
+
+show_status() {
+    local health_json
+    health_json=$(run_as_strada health) || fail "Could not reach the Strada helper health endpoint."
+    printf '%s\n' "$health_json" | python3 -c '
+import json
+import sys
+
+try:
+    health = json.load(sys.stdin)
+except ValueError:
+    sys.exit("The Strada helper returned an invalid health response.")
+if not isinstance(health, dict):
+    sys.exit("The Strada helper returned an invalid health response.")
+for key in ("agentVersion", "authenticated", "websocketConnected", "irohConnected"):
+    if key in health:
+        print(f"{key}={json.dumps(health[key])}")
+print("helperReady=true")
+'
+}
+
+rename_device() {
+    local name=$1 work service_state
+    validate_device_name "$name"
+    lock_deployment
+    [[ -f $marker && -f $config && ! -L $config ]] ||
+        fail "No installer-managed Strada configuration was found."
+    work=$(mktemp -d -- "${config%/*}/.rename.XXXXXXXX")
+    rename_work=$work
+    trap 'rm -rf -- "$rename_work"' EXIT
+    cp -p -- "$config" "$work/previous"
+    cp -p -- "$config" "$work/next"
+    python3 - "$work/next" "$name" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+lines = text.splitlines(keepends=True)
+matches = [i for i, line in enumerate(lines) if re.match(r"^[ \t]*STRADA_WINDOWS_DNS_HOSTNAME[ \t]*=", line)]
+if len(matches) > 1:
+    sys.exit("The service config contains duplicate device name settings.")
+setting = f"STRADA_WINDOWS_DNS_HOSTNAME={sys.argv[2]}\n"
+if matches:
+    lines[matches[0]] = setting
+    path.write_text("".join(lines))
+else:
+    if text and not text.endswith("\n"):
+        text += "\n"
+    path.write_text(text + setting)
+PY
+    if ! cmp -s -- "$work/next" "$work/previous"; then
+        service_state=$(systemctl show --property=ActiveState --value strada.service)
+        case "$service_state" in
+            active|inactive|failed) ;;
+            *) fail "Let the current Strada service operation finish before renaming." ;;
+        esac
+        replace_file "$work/next" "$config"
+        if [[ $service_state = active ]]; then
+            if ! (systemctl restart strada.service && show_status); then
+                if ! replace_file "$work/previous" "$config"; then
+                    trap - EXIT
+                    fail "Could not restore the old name. The saved configuration is in $work/previous."
+                fi
+                systemctl reset-failed strada.service || true
+                systemctl restart strada.service || fail "The previous name was restored, but the service failed to restart."
+                fail "The new setting failed the health check. The previous name was restored."
+            fi
+        fi
+    fi
+    printf 'Configured Strada enrollment name: %s\n' "$name"
+    printf '%s\n' 'Strada can retain the name of a device that is already registered.'
+}
+
+case "$command" in
+    update)
+        exec "$repo_dir/scripts/update-strada.sh" "$@"
+        ;;
+    cache)
+        exec "$repo_dir/scripts/cache-strada.sh" "$@"
+        ;;
+    start|stop|restart)
+        lock_deployment
+        exec systemctl "$command" strada.service
+        ;;
+    logs)
+        exec journalctl --unit=strada.service --lines=50 "$@"
+        ;;
+    rename)
+        rename_device "$1"
+        exit 0
+        ;;
+esac
+
+systemctl is-active --quiet strada.service || fail "Start the helper with strada-cli start."
+case "$command" in
+    status)
+        show_status
+        ;;
+    share|unshare)
+        run_as_strada "$command" "$1"
+        ;;
+    login|logout|sign-out)
+        client=${1:-"${config%/*}/account-client.exe"}
+        [[ -f $client ]] || fail "Specify a local account client for $command, or install one at $client."
+        if [[ $command = sign-out ]]; then command=logout; fi
+        run_as_strada "$command" "$client"
+        ;;
+esac

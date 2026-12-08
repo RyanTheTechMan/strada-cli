@@ -15,6 +15,7 @@ export WINEPREFIX WINEARCH WINEDLLOVERRIDES WINEDEBUG STRADA_LOG
 
 wine=${STRADA_WINE64:-/usr/lib/wine/wine64}
 state=${STRADA_STATE_DIR:-"$HOME"}
+cache=${STRADA_CACHE_DIR:-"$state/cache"}
 app=${STRADA_APP_DIR:-"$state/lab/extracted/lib/app"}
 runtime=${RUNTIME_DIRECTORY:-"$state/run"}
 pid_file="$runtime/agent.pid"
@@ -52,6 +53,10 @@ case "${1:-run}" in
         for dir in data cache logs home; do
             mkdir -p "$state/$dir"
         done
+        if [ ! -d "$cache" ] || [ ! -r "$cache" ] || [ ! -w "$cache" ] || [ ! -x "$cache" ]; then
+            printf '%s\n' "Strada cache directory is unavailable or unwritable: $cache" >&2
+            exit 2
+        fi
         exec xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' "$launcher" serve-wine
         ;;
     serve-wine)
@@ -72,7 +77,7 @@ case "${1:-run}" in
         printf '%s\n' "$$" > "$pid_file"
         exec "$wine" ./strada-helper.exe serve \
             --data "$(windows_path "$state/data")" \
-            --cache "$(windows_path "$state/cache")" \
+            --cache "$(windows_path "$cache")" \
             --log "$(windows_path "$state/logs")" \
             --home "$(windows_path "$state/home")" \
             --libs "$(windows_path "$app/lib")"
@@ -105,25 +110,32 @@ case "${1:-run}" in
     health)
         health
         ;;
-    share)
-        directory=$(realpath -e -- "${2:?Supply an absolute media directory.}")
-        if [ ! -d "$directory" ] || [ ! -r "$directory" ] || [ ! -x "$directory" ]; then
-            printf '%s\n' 'The media directory must be readable and traversable by strada.' >&2
-            exit 2
+    share|unshare)
+        path=${2:?Supply an absolute media directory.}
+        if [ "$1" = share ]; then
+            directory=$(realpath -e -- "$path")
+            if [ ! -d "$directory" ] || [ ! -r "$directory" ] || [ ! -x "$directory" ]; then
+                printf '%s\n' 'The media directory must be readable and traversable by strada.' >&2
+                exit 2
+            fi
+            action=add-shared-folder
+        else
+            directory=$(realpath -m -- "$path")
+            action=remove-shared-folder
         fi
         exec "$wine" ./strada-helper.exe helper --socket '\\.\pipe\tech.strada' \
-            add-shared-folder "$(windows_path "$directory")"
+            "$action" "$(windows_path "$directory")"
         ;;
-    login)
-        client=${2:?Supply the absolute path to a local device-login client.}
+    login|logout)
+        client=${2:?Supply the absolute path to a local account client.}
         if [ ! -f "$client" ] || [ ! -r "$client" ]; then
-            printf '%s\n' 'The device-login client must be readable by strada.' >&2
+            printf '%s\n' 'The account client must be readable by strada.' >&2
             exit 2
         fi
-        exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll login
+        exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll "$1"
         ;;
     *)
-        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|share DIRECTORY|login CLIENT]" >&2
+        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|share DIRECTORY|unshare DIRECTORY|login CLIENT|logout CLIENT]" >&2
         exit 2
         ;;
 esac
