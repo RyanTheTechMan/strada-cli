@@ -1,8 +1,10 @@
 # Compatibility notes
 
-The installer verifies all upstream archives with SHA-256. It extracts the official Velopack package and runs the installed helper directly under Wine64. Its modifications are local to this release and dedicated Wine prefix.
+The installer and updater choose the newest full package in Strada’s Windows stable feed and verify it against the published SHA-256. They extract the package and run the helper directly under Wine64. The separate Wine and NVIDIA compatibility downloads use known checksums. [Official Windows release feed](https://download.strada.tech/langohr/stable/releases.stable.json)
 
-| Component | Pinned version |
+## Tested versions
+
+| Component | Tested version |
 | --- | --- |
 | Strada Windows helper | `2026.12.3-1` stable |
 | Debian amd64 Wine | `10.0~repack-6` |
@@ -22,7 +24,9 @@ On the RTX 5090, Strada’s GStreamer runtime produced HEVC with CUDA scaling an
 
 ## Why Create Proxies appears
 
-The pinned Windows helper removes its proxy-encoding capability during startup. The Mac uses the reported capability to decide whether to display **Create Proxies**. The installer checks for GPU access before applying the compatibility patch that preserves this capability. The patch is specific to the exact helper SHA-256, changes a single branch, and leaves Strada’s regular authentication and request handling in place. The installer keeps the original executable beside the prepared runtime. Choose `--stock-helper` on a fresh installation to use it directly.
+The tested Windows helper removes its proxy-encoding capability during startup. The Mac uses the reported capability to decide whether to display **Create Proxies**. The compatibility patch preserves this capability for the exact helper SHA-256 it was tested against. It changes a single branch and leaves Strada’s regular authentication and request handling in place. The installer keeps the original executable beside a patched runtime.
+
+For another helper build, setup uses the official executable and reports that the build uses Strada’s own proxy behavior. Playback and proxy generation on those versions still need validation. Choose `--stock-helper` during initial setup to use the official executable for every release.
 
 ## Service and device name
 

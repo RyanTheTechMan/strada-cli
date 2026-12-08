@@ -4,16 +4,27 @@ set -Eeuo pipefail
 umask 022
 
 repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-if (( $# < 3 || $# > 4 )); then
-    printf 'Usage: %s NEW_RUNTIME_DIR DOWNLOAD_DIR proxy|stock [PINNED_SETUP_EXE]\n' "$0" >&2
+if (( $# < 6 || $# > 7 )); then
+    printf 'Usage: %s NEW_RUNTIME_DIR DOWNLOAD_DIR proxy|stock RELEASE PACKAGE SHA256 [LOCAL_INSTALLER]\n' "$0" >&2
     exit 2
 fi
 
 destination=$(realpath -m -- "$1")
 downloads=$(realpath -m -- "$2")
 mode=$3
-installer=${4:-}
+release=$4
+package_file=$5
+package_sha256=$6
+installer=${7:-}
 case "$mode" in proxy|stock) ;; *) exit 2 ;; esac
+version=${release%%+*}
+if [[ ! $version =~ ^[0-9]+(\.[0-9]+){2,3}(-[0-9]+)?$ ||
+    ! $package_sha256 =~ ^[a-f0-9]{64}$ ||
+    $release != "$version+${package_sha256:0:16}" ||
+    $package_file != "Strada-$version-stable-full.nupkg" ]]; then
+    printf 'Invalid Strada release metadata.\n' >&2
+    exit 2
+fi
 if [[ -e $destination || -L $destination ]]; then
     printf 'Runtime destination already exists: %s\n' "$destination" >&2
     exit 1
@@ -48,15 +59,18 @@ fetch() {
 }
 
 if [[ -z $installer ]]; then
-    fetch Strada-2026.12.3-1-stable-full.nupkg \
-        https://download.strada.tech/langohr/stable/Strada-2026.12.3-1-stable-full.nupkg \
-        61db8a5bd41f4450743ab9a65e70a95dfbf0701d5acd4404cba07273ba0f961e
+    fetch "$package_file" \
+        "https://download.strada.tech/langohr/stable/$package_file" \
+        "$package_sha256"
     package=$downloaded
 else
     package=$(realpath -- "$installer")
-    if ! check_sha 713d1ca482d7542a007a8da49fb534d40ddf93122addf48906b30175d031ea0a "$package"; then
-        printf 'The supplied Windows installer does not match Strada 2026.12.3-1.\n' >&2
-        exit 1
+    if ! check_sha "$package_sha256" "$package"; then
+        if [[ $package_sha256 != 61db8a5bd41f4450743ab9a65e70a95dfbf0701d5acd4404cba07273ba0f961e ]] ||
+            ! check_sha 713d1ca482d7542a007a8da49fb534d40ddf93122addf48906b30175d031ea0a "$package"; then
+            printf 'The supplied installer does not match the latest full package for Strada %s.\n' "$version" >&2
+            exit 1
+        fi
     fi
 fi
 
@@ -65,14 +79,15 @@ mkdir -p "$work_dir/runtime/compat"
 mv -- "$work_dir/extracted/lib/app" "$work_dir/runtime/app"
 app=$work_dir/runtime/app
 compat=$work_dir/runtime/compat
-if ! check_sha 14bb1061c404451559c48f139dac15297c9201f080fee5413f592755c7e0ecf8 "$app/strada-helper.exe"; then
-    printf 'The extracted helper does not match the pinned Windows build.\n' >&2
-    exit 1
-fi
+proxy_capability=stock
 if [[ $mode = proxy ]]; then
-    python3 "$repo_dir/scripts/enable-proxy-capability.py" "$app/strada-helper.exe" "$work_dir/strada-helper.exe"
-    mv -- "$app/strada-helper.exe" "$work_dir/runtime/strada-helper.stock.exe"
-    mv -- "$work_dir/strada-helper.exe" "$app/strada-helper.exe"
+    python3 "$repo_dir/scripts/enable-proxy-capability.py" --allow-unknown-build \
+        "$app/strada-helper.exe" "$work_dir/strada-helper.exe"
+    if [[ -f $work_dir/strada-helper.exe ]]; then
+        mv -- "$app/strada-helper.exe" "$work_dir/runtime/strada-helper.stock.exe"
+        mv -- "$work_dir/strada-helper.exe" "$app/strada-helper.exe"
+        proxy_capability=patched
+    fi
 fi
 
 fetch wine-10.0.tar.xz https://dl.winehq.org/wine/source/10.0/wine-10.0.tar.xz \
@@ -112,10 +127,12 @@ for dll in nvrtc64_120_0.dll nvrtc-builtins64_129.dll; do
 done
 unzip -p "$downloaded" "$nvrtc_archive/LICENSE" > "$work_dir/runtime/NVIDIA-NVRTC-LICENSE"
 
-printf '2026.12.3-1 %s\n' "$mode" > "$work_dir/runtime/build"
+printf '%s %s\n' "$release" "$mode" > "$work_dir/runtime/build"
+printf '%s\n' "$package_sha256" > "$work_dir/runtime/package.sha256"
+printf '%s\n' "$proxy_capability" > "$work_dir/runtime/proxy-capability"
 (
     cd "$work_dir/runtime"
-    sha256sum app/strada-helper.exe app/iphlpapi.dll app/nvrtc*.dll compat/*.dll > SHA256SUMS
+    sha256sum proxy-capability app/strada-helper.exe app/iphlpapi.dll app/nvrtc*.dll compat/*.dll > SHA256SUMS
 )
 chmod 0755 "$work_dir/runtime"
 mv -T -- "$work_dir/runtime" "$destination"

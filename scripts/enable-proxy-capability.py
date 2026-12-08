@@ -14,8 +14,6 @@ NEXT_REMOVAL_RVA = 0x64B9EFA
 
 
 def patch_helper(stock):
-    if hashlib.sha256(stock).hexdigest() != STOCK_SHA256:
-        raise ValueError("Only the verified Strada 2026.12.3-1 helper can be patched")
     pe = struct.unpack_from("<I", stock, 0x3C)[0]
     if stock[pe:pe + 6] != b"PE\0\0\x64\x86":
         raise ValueError("Expected an x86-64 PE image")
@@ -48,11 +46,19 @@ def patch_helper(stock):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--allow-unknown-build", action="store_true",
+                        help="Keep an unfamiliar executable unchanged by producing no output file")
     parser.add_argument("stock", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
-        result = patch_helper(args.stock.read_bytes())
+        stock = args.stock.read_bytes()
+        if hashlib.sha256(stock).hexdigest() != STOCK_SHA256:
+            if args.allow_unknown_build:
+                print("Using the official executable. No verified proxy patch matches this build.")
+                return
+            raise ValueError("Only the verified Strada 2026.12.3-1 helper can be patched")
+        result = patch_helper(stock)
         with args.output.open("xb") as output:
             output.write(result)
     except (OSError, ValueError) as error:

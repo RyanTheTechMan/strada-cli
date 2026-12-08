@@ -7,10 +7,10 @@ Run the Strada Windows helper under Wine in an unprivileged Proxmox LXC. The ins
 Start with a fresh Debian 13 amd64 LXC where `nvidia-smi` already works. Copy this repository into the guest, then run as root inside it.
 
 ```sh
-./install.sh --name Photon
+./install.sh
 ```
 
-Choose any DNS hostname label for the Strada display name, or omit `--name` to use Wine’s default. The installer configures Wine, downloads and checks the pinned upstream components, builds the compatibility modules, and starts `strada.service`.
+The installer finds the latest stable Strada release, verifies the download, configures Wine and NVIDIA compatibility, and starts `strada.service`. Pass `--name NAME` to choose a Strada display name before first sign-in.
 
 On a fresh deployment, authorize Strada in your browser using a separately supplied device-login client. Then share a guest directory and open it from Strada on your Mac.
 
@@ -18,6 +18,16 @@ On a fresh deployment, authorize Strada in your browser using a separately suppl
 strada-headlessctl status
 strada-headlessctl share '/mnt/media/Project Test'
 ```
+
+## Update
+
+Run as root from the project directory inside the guest.
+
+```sh
+./update.sh
+```
+
+The updater checks Strada’s stable feed each time and keeps the existing Wine prefix, sign-in, and shares.
 
 - [Installation, sign-in, and verification](docs/installation.md)
 - [Why the compatibility fixes are needed](docs/compatibility.md)

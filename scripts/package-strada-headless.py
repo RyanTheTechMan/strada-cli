@@ -17,6 +17,7 @@ FILES = {
     "patches/nvenc-input-formats.patch",
     "scripts/build-runtime.sh",
     "scripts/build-wine-iphlpapi.sh",
+    "scripts/deployment.sh",
     "scripts/enable-proxy-capability.py",
     "scripts/extract_strada.py",
     "scripts/gst-encoder-probe.go",
@@ -24,8 +25,10 @@ FILES = {
     "scripts/package-strada-headless.py",
     "scripts/strada-headless",
     "scripts/strada-headlessctl",
+    "scripts/strada-release.py",
     "scripts/wine-network-probe.go",
     "systemd/strada.service",
+    "update.sh",
 }
 EXECUTABLES = {
     "install.sh",
@@ -37,6 +40,7 @@ EXECUTABLES = {
     "scripts/package-strada-headless.py",
     "scripts/strada-headless",
     "scripts/strada-headlessctl",
+    "update.sh",
 }
 
 

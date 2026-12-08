@@ -33,11 +33,20 @@ run_as_strada() {
 }
 
 if [[ $1 = status ]]; then
-    run_as_strada health | python3 -c '
+    if ! health_json=$(run_as_strada health); then
+        printf '%s\n' 'Could not reach the Strada helper health endpoint.' >&2
+        exit 1
+    fi
+    printf '%s\n' "$health_json" | python3 -c '
 import json
 import sys
 
-health = json.load(sys.stdin)
+try:
+    health = json.load(sys.stdin)
+except ValueError:
+    sys.exit("The Strada helper returned an invalid health response.")
+if not isinstance(health, dict):
+    sys.exit("The Strada helper returned an invalid health response.")
 for key in ("agentVersion", "authenticated", "websocketConnected", "irohConnected"):
     if key in health:
         print(f"{key}={json.dumps(health[key])}")

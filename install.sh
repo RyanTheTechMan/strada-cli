@@ -4,15 +4,10 @@ set -Eeuo pipefail
 umask 022
 
 repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-version=2026.12.3-1
+. "$repo_dir/scripts/deployment.sh"
 mode=proxy
 device_name=
 installer=
-downloads=/var/cache/strada-headless/downloads
-state=/var/lib/strada
-managed=/opt/strada-headless
-config=/etc/strada-headless/strada.env
-wine=/usr/lib/wine/wine64
 
 usage() {
     cat <<'USAGE'
@@ -20,14 +15,9 @@ Usage: sudo ./install.sh [--name DNS_LABEL] [--stock-helper] [--installer FILE]
                          [--downloads DIRECTORY]
 
 Install Strada in a fresh Debian 13 amd64 LXC with working NVIDIA passthrough.
-The default enables the version-pinned proxy capability fix. Use --stock-helper
-to keep the official Windows executable unchanged.
+Installs the latest stable Windows helper. Use --stock-helper to keep the
+official executable unchanged on builds with a verified proxy fix.
 USAGE
-}
-
-fail() {
-    printf '%s\n' "$*" >&2
-    exit 1
 }
 
 while (( $# )); do
@@ -46,11 +36,7 @@ while (( $# )); do
     esac
 done
 
-(( EUID == 0 )) || fail "Run the installer as root inside the LXC."
-. /etc/os-release
-[[ $ID = debian && $VERSION_ID = 13 && $(dpkg --print-architecture) = amd64 ]] ||
-    fail "This build requires Debian 13 amd64."
-[[ -d /run/systemd/system ]] || fail "Start the guest with systemd before installing Strada."
+require_guest
 if [[ -n $device_name && ! $device_name =~ ^[[:alnum:]]([[:alnum:]-]{0,61}[[:alnum:]])?$ ]]; then
     fail "The device name must be a single DNS label using ASCII letters, numbers, or hyphens."
 fi
@@ -58,15 +44,12 @@ if [[ -n $device_name && $device_name = *[^a-zA-Z0-9-]* ]]; then
     fail "The device name must be ASCII."
 fi
 
-exec 9>/run/lock/strada-headless-install.lock
-flock -n 9 || fail "Another Strada installer is already running."
+lock_deployment
 
-marker=$managed/install
-runtime=$managed/releases/$version-$mode
 if [[ -f $marker ]]; then
-    read -r installed_version installed_mode installed_name < "$marker"
-    [[ $installed_version = "$version" && $installed_mode = "$mode" ]] ||
-        fail "A different installer-managed build is present. Its registration and config have been preserved."
+    read -r installed_release installed_mode installed_name < "$marker"
+    [[ $installed_mode = "$mode" ]] ||
+        fail "The existing installation uses $installed_mode mode. Use its original install options."
     [[ -z $device_name || $device_name = "$installed_name" ]] ||
         fail "For an existing installation, change STRADA_WINDOWS_DNS_HOSTNAME in $config."
     device_name=$installed_name
@@ -85,7 +68,7 @@ for lib in libcuda.so.1 libnvidia-encode.so.1 libnvcuvid.so.1; do
         fail "The guest cannot find $lib. Complete the existing NVIDIA setup first."
 done
 
-if [[ ! -f $runtime/build ]]; then
+if [[ ! -f $marker ]]; then
     printf 'Installing Debian Wine and build dependencies\n'
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -94,8 +77,12 @@ if [[ ! -f $runtime/build ]]; then
         gcc g++ libc6-dev make binutils bison flex patch gettext gcc-mingw-w64-x86-64-posix \
         meson ninja-build
 fi
-[[ $(dpkg-query -W -f='${Version}' wine64) = 10.0~repack-6 ]] ||
-    fail "This build needs Debian Wine 10.0~repack-6. Check the compatibility notes before changing Wine."
+require_wine
+resolve_release
+runtime=$managed/releases/$release-$mode
+if [[ -f $marker && $installed_release != "$release" ]]; then
+    fail "A different build is installed. Run ./update.sh to apply the latest stable release."
+fi
 
 if ! id strada >/dev/null 2>&1; then
     useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin strada
@@ -110,16 +97,10 @@ done
 runuser -u strada -- nvidia-smi -L || fail "The strada service user cannot access the NVIDIA GPU."
 
 install -d -m 0755 "$managed"
+prepare_runtime
 if [[ ! -f $marker ]]; then
-    (set -C; printf '%s %s %s\n' "$version" "$mode" "$device_name" > "$marker")
+    (set -C; printf '%s %s %s\n' "$release" "$mode" "$device_name" > "$marker")
 fi
-if [[ ! -f $runtime/build ]]; then
-    "$repo_dir/scripts/build-runtime.sh" "$runtime" "$downloads" "$mode" "$installer"
-fi
-if [[ $(cat "$runtime/build") != "$version $mode" ]]; then
-    fail "The installed runtime build marker does not match."
-fi
-(cd "$runtime" && sha256sum --check --status SHA256SUMS) || fail "Installed runtime checksum mismatch."
 
 install -d -m 0750 -o strada -g strada "$state"
 for directory in data cache logs home; do
@@ -131,7 +112,7 @@ if [[ ! -f $state/wineprefix/system.reg || ! -f $state/wineprefix/drive_c/window
     runuser -u strada -- env "${wine_env[@]}" xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' "$wine" wineboot.exe -u
     runuser -u strada -- env "${wine_env[@]}" /usr/lib/wine/wineserver64 -k
 fi
-for dll in nvcuda.dll nvcuvid.dll nvencodeapi64.dll; do
+for dll in "${compat_dlls[@]}"; do
     target=$state/wineprefix/drive_c/windows/system32/$dll
     if [[ -L $target && $(readlink -- "$target") = "$runtime/compat/$dll" ]]; then
         continue
@@ -157,7 +138,7 @@ STRADA_WINDOWS_DNS_HOSTNAME=$device_name
 WINEDLLOVERRIDES='mscoree,mshtml=;iphlpapi=n,b;nvcuda,nvcuvid,nvencodeapi64=n'
 WINEDEBUG=fixme-all
 STRADA_LOG=info
-GST_REGISTRY='$cache_path\gstreamer-$version-$mode.bin'
+GST_REGISTRY='$cache_path\gstreamer-$release-$mode.bin'
 GST_CUDA_NVRTC_LIBNAME='$app_path\nvrtc64_120_0.dll'
 CONFIG
     mv -nT -- "$config_tmp" "$config"
@@ -166,6 +147,7 @@ fi
 systemctl daemon-reload
 systemctl enable --now strada.service
 /usr/local/bin/strada-headlessctl status
+report_proxy_mode
 
 cat <<'NEXT'
 
