@@ -7,7 +7,7 @@ Run the Strada Windows helper under Wine on Debian Linux or in an unprivileged P
 Start on Debian 13 amd64 with systemd and working `nvidia-smi`. With `curl` installed, paste this as root on the Linux machine or inside the LXC.
 
 ```sh
-bootstrap=$(curl -fsSL https://raw.githubusercontent.com/RyanTheTechMan/strada-cli/main/bootstrap.sh) && bash -c "$bootstrap" --
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/RyanTheTechMan/strada-cli/main/bootstrap.sh)"
 ```
 
 The command downloads the project and runs the interactive installer. To review the files first or supply a local installer, clone or download this repository and run the installer from that directory.
