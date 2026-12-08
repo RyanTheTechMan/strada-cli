@@ -126,22 +126,32 @@ if [[ -f $marker && $installed_release != "$release" ]]; then
     fail "A different build is installed. Run ./scripts/strada-cli update from this checkout."
 fi
 
-if "$create_user"; then
+if "$create_user" && ! id "$service_user" >/dev/null 2>&1; then
     if getent group "$service_group" >/dev/null; then
         group_option=(--gid "$service_group")
     else
         group_option=(--user-group)
     fi
     useradd --system "${group_option[@]}" --home-dir "$state" --shell /usr/sbin/nologin -- "$service_user"
+else
+    create_user=false
+    printf 'Linux user %s already exists. Reusing the account.\n' "$service_user"
 fi
 validate_service_account
+missing_gpu_groups=()
 for group in video render; do
     if getent group "$group" >/dev/null &&
-        ! id -Gn "$service_user" | tr ' ' '\n' | grep -Fxq "$group" &&
-        { "$create_user" || confirm_default_yes "Add the existing $service_user user to $group for GPU access?"; }; then
-        usermod -aG "$group" -- "$service_user"
+        ! id -Gn "$service_user" | tr ' ' '\n' | grep -Fxq "$group"; then
+        missing_gpu_groups+=("$group")
     fi
 done
+if (( ${#missing_gpu_groups[@]} )); then
+    gpu_groups=$(IFS=,; printf '%s' "${missing_gpu_groups[*]}")
+    if "$create_user" || confirm_default_yes "Add $service_user to the missing NVIDIA access groups ($gpu_groups)?"; then
+        printf 'Adding %s to GPU groups: %s\n' "$service_user" "$gpu_groups"
+        usermod -aG "$gpu_groups" -- "$service_user"
+    fi
+fi
 as_service_user nvidia-smi -L || fail "The $service_user service user cannot access the NVIDIA GPU."
 
 install -d -m 0755 "$managed"

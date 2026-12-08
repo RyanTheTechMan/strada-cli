@@ -108,7 +108,8 @@ printf 'Building the NVENC wrapper\n'
 (
     cd "$work_dir/nvenc-$nvenc_commit"
     patch --batch --forward -p1 < "$repo_dir/patches/nvenc-input-formats.patch"
-    PATH="/usr/lib/wine:$PATH" meson setup --cross-file build-wine64.txt --buildtype release --strip \
+    export PATH="/usr/lib/wine:$PATH"
+    meson setup --cross-file build-wine64.txt --buildtype release --strip \
         --prefix "$work_dir/nvenc-install" --libdir x64 build
     ninja -j "${JOBS:-4}" -C build install
 )
