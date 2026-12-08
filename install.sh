@@ -11,11 +11,13 @@ installer=
 assume_yes=false
 chosen_user=
 chosen_group=
+local_account_client=
 
 usage() {
     cat <<'USAGE'
 Usage: sudo ./install.sh [--name DNS_LABEL] [--stock-helper] [--installer FILE] [--yes]
                          [--downloads DIRECTORY] [--user USER] [--group GROUP]
+                         [--account-client FILE]
 
 Install Strada on Debian 13 amd64 with working NVIDIA access.
 Installs the latest stable Windows helper. Use --stock-helper to keep the
@@ -28,7 +30,7 @@ while (( $# )); do
         -h|--help) usage; exit 0 ;;
         -y|--yes) assume_yes=true; shift ;;
         --stock-helper) mode=stock; shift ;;
-        --name|--installer|--downloads|--user|--group)
+        --name|--installer|--downloads|--user|--group|--account-client)
             (( $# >= 2 )) && [[ -n $2 && $2 != --* ]] || fail "Missing value for $1"
             case "$1" in
                 --name) device_name=$2 ;;
@@ -36,6 +38,7 @@ while (( $# )); do
                 --downloads) downloads=$2 ;;
                 --user) chosen_user=$2 ;;
                 --group) chosen_group=$2 ;;
+                --account-client) local_account_client=$2 ;;
             esac
             shift 2 ;;
         *) usage >&2; fail "Unknown argument: $1" ;;
@@ -43,12 +46,22 @@ while (( $# )); do
 done
 
 require_guest
+if [[ -n $local_account_client ]]; then
+    local_account_client=$(realpath -e -- "$local_account_client") ||
+        fail "The supplied Windows account client does not exist."
+    [[ -f $local_account_client ]] || fail "Supply the path to a Windows account client file."
+fi
 if [[ -n $device_name ]]; then
     validate_device_name "$device_name"
 fi
 
 lock_deployment
 
+if [[ -n $local_account_client && ( -e $account_client || -L $account_client ) ]]; then
+    [[ -f $account_client && ! -L $account_client ]] &&
+        cmp -s -- "$local_account_client" "$account_client" ||
+        fail "A different account client is already installed. Use strada-cli login with the new client's path."
+fi
 [[ ! -L $marker ]] || fail "Unexpected installation marker link at $marker."
 if [[ -f $marker ]]; then
     read -r installed_release installed_mode installed_name < "$marker"
@@ -188,6 +201,17 @@ for dll in "${compat_dlls[@]}"; do
 done
 
 install -d -m 0755 /etc/strada-headless
+if [[ -n $local_account_client && ! -e $account_client ]]; then
+    client_tmp=$(mktemp -- "${account_client%/*}/.account-client.XXXXXXXX")
+    trap 'rm -f -- "$client_tmp"' EXIT
+    install -m 0640 -o root -g "$service_group" -- "$local_account_client" "$client_tmp"
+    ln -- "$client_tmp" "$account_client"
+    rm -f -- "$client_tmp"
+    trap - EXIT
+fi
+if [[ -n $local_account_client ]]; then
+    as_service_user test -r "$account_client" || fail "The $service_user account cannot read the installed account client."
+fi
 if [[ ! -e $config ]]; then
     app_path="Z:${runtime//\//\\}\\app"
     cache_path="Z:${state//\//\\}\\cache"
@@ -214,12 +238,29 @@ fi
 systemctl daemon-reload
 verify_service_identity
 systemctl enable --now "$service_unit"
-/usr/local/bin/strada-cli status
+status=$(/usr/local/bin/strada-cli status)
+printf '%s\n' "$status"
 report_proxy_mode
+exec 9>&-
 
-cat <<'NEXT'
-
-Strada is installed. For first-time OAuth access, see the sign-in section
-in docs/installation.md. After signing in, export a media directory with
-  sudo strada-cli share /path/to/media
-NEXT
+printf '\nStrada is installed.\n'
+if grep -Fxq 'authenticated=true' <<< "$status"; then
+    print_signed_in_commands
+elif [[ -t 0 && $assume_yes = false ]]; then
+    while true; do
+        read -r -p 'Do you want to log in now? [y/N] ' reply || reply=
+        case "${reply,,}" in
+            y|yes)
+                /usr/local/bin/strada-cli login || print_login_command
+                break
+                ;;
+            ''|n|no)
+                print_login_command
+                break
+                ;;
+            *) printf '%s\n' 'Answer yes or no.' >&2 ;;
+        esac
+    done
+else
+    print_login_command
+fi

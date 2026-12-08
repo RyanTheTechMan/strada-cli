@@ -8,6 +8,7 @@ managed=/opt/strada-headless
 marker=$managed/install
 service_account=$managed/service-account
 config=/etc/strada-headless/strada.env
+account_client=${config%/*}/account-client.exe
 unit_dir=/etc/systemd/system
 service_unit=strada-agent.service
 legacy_unit=strada.service
@@ -40,6 +41,28 @@ confirm_default_yes() {
         esac
         printf '%s\n' 'Answer yes or no.' >&2
     done
+}
+
+print_login_command() {
+    if [[ -f $account_client ]]; then
+        printf '%s\n' 'To log in later, run' '  strada-cli login'
+    else
+        printf '%s\n' 'To log in later, supply a Windows account client and run' \
+            '  strada-cli login /path/to/account-client.exe'
+    fi
+}
+
+print_signed_in_commands() {
+    cat <<'COMMANDS'
+
+Move your Strada cache, proxies, and pinned files to another drive
+  strada-cli cache move '/mnt/fast-storage/Strada Cache'
+
+Share a folder
+  strada-cli share '/mnt/media/Project Test'
+
+Find more commands at https://github.com/RyanTheTechMan/strada-cli
+COMMANDS
 }
 
 lock_deployment() {

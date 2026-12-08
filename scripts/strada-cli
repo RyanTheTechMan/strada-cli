@@ -86,6 +86,29 @@ print("helperReady=true")
 '
 }
 
+log_in() {
+    local client=${1:-"$account_client"} health_json attempt
+    if [[ $# = 0 && ! -f $client && -t 0 ]]; then
+        printf '%s\n' 'The helper is installed. Terminal sign-in requires a separate Windows account client.'
+        read -r -p 'Path to the account client (Enter to skip): ' client || return 1
+        [[ -n $client ]] || return 1
+    fi
+    [[ $client = /* && -f $client ]] ||
+        fail 'Supply the absolute path to a Windows account client with strada-cli login /path/to/account-client.exe.'
+    run_as_strada login "$client" || return 1
+    for attempt in {1..5}; do
+        if health_json=$(run_as_strada health 2>/dev/null) &&
+            python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("authenticated") is not True)' \
+                <<< "$health_json" 2>/dev/null; then
+            printf '%s\n' 'Signed in to Strada.'
+            print_signed_in_commands
+            return 0
+        fi
+        [[ $attempt = 5 ]] || sleep 2
+    done
+    fail 'Sign-in is still unconfirmed. Complete the browser prompt and check strada-cli status.'
+}
+
 rename_device() {
     local name=$1 work service_state
     validate_device_name "$name"
@@ -168,8 +191,11 @@ case "$command" in
     share|unshare)
         run_as_strada "$command" "$1"
         ;;
-    login|logout|sign-out)
-        client=${1:-"${config%/*}/account-client.exe"}
+    login)
+        log_in "$@"
+        ;;
+    logout|sign-out)
+        client=${1:-"$account_client"}
         [[ -f $client ]] || fail "Specify a local account client for $command, or install one at $client."
         if [[ $command = sign-out ]]; then command=logout; fi
         run_as_strada "$command" "$client"

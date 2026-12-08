@@ -30,6 +30,7 @@ Use `./install.sh --help` for the supported options.
 | `--downloads DIRECTORY` | Use a different root-controlled cache for the original upstream archives. |
 | `--user USER` | Choose the Linux service user. Its default is `strada`. |
 | `--group GROUP` | Choose the Linux service group. Its default is the selected user’s primary group, or a matching group for a newly created user. |
+| `--account-client FILE` | Install a trusted, locally supplied Windows account client for terminal sign-in. |
 | `--yes` | Accept setup defaults without prompting. Setup also uses those defaults when it runs without a terminal. |
 
 Rerun the same command after a failed download or build. A successful rerun reuses the managed Wine prefix, service configuration, and login. The installer stops if it detects an installation it did not create.
@@ -52,7 +53,9 @@ To update the CLI and its compatibility scripts from a newer checkout, run `./sc
 
 ## Manage the account and device name
 
-First-time enrollment requires your Strada account and browser approval. Supply a trusted Windows account client that implements `-pipe PIPE -dll DLL login` and is readable by the service user. To use `strada-cli login` without a path, put that client at `/etc/strada-headless/account-client.exe`.
+First-time enrollment requires your Strada account and browser approval. Setup installs the Windows helper. Terminal sign-in uses a separate, trusted Windows account client supplied by the operator. The client must implement `-pipe PIPE -dll DLL login` and be readable by the service user.
+
+Pass `--account-client /path/to/account-client.exe` to install the client at `/etc/strada-headless/account-client.exe`. Then `strada-cli login` can use it automatically. Setup asks whether to log in immediately and prints the command to use later if you skip. Once Strada confirms sign-in, the CLI shows the cache and folder-sharing commands.
 
 ```sh
 strada-cli rename Media-Server

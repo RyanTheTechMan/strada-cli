@@ -20,7 +20,9 @@ The installer automatically downloads and verifies the latest stable Windows pac
 
 If you already have a [Windows setup EXE](https://download.strada.tech/langohr/stable/Strada-stable-Setup.exe), you can use it with `./install.sh --installer /path/to/Strada-stable-Setup.exe`. The installer verifies the embedded package against Strada's stable feed before extracting it.
 
-After installation, use `strada-cli` from any directory.
+Setup offers to log in once the helper is ready. Terminal sign-in requires a personally supplied Windows account client. Pass `--account-client FILE` during setup to install your copy, or pass its path to `strada-cli login` later. After Strada confirms sign-in, the CLI shows commands for moving the cache and sharing a folder.
+
+Use `strada-cli` from any directory.
 
 ```sh
 strada-cli login /path/to/account-client.exe
@@ -29,7 +31,7 @@ strada-cli share '/mnt/media/Project Test'
 strada-cli update
 ```
 
-Run `strada-cli --help` for device naming, sign-out, sharing, cache storage, and service controls. Login and sign-out use a separately supplied account client. The updater checks Strada’s stable feed and keeps the existing Wine prefix, sign-in, and shares.
+Run `strada-cli --help` for device naming, sign-out, sharing, cache storage, and service controls. The updater checks Strada’s stable feed and keeps the existing Wine prefix, sign-in, and shares.
 
 ## Move the cache
 
