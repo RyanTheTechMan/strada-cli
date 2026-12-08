@@ -91,7 +91,8 @@ installed_service_unit() {
 }
 
 as_service_user() {
-    runuser -u "$service_user" -g "$service_group" -- "$@"
+    # Match systemd by retaining supplementary groups with the selected primary group.
+    setpriv --reuid "$service_user" --regid "$service_group" --init-groups -- "$@"
 }
 
 verify_service_identity() {
