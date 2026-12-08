@@ -23,6 +23,17 @@ strada-cli update
 
 Run `strada-cli --help` for device naming, sign-out, sharing, cache storage, and service controls. Login and sign-out use a separately supplied account client. The updater checks Strada’s stable feed and keeps the existing Wine prefix, sign-in, and shares.
 
+## Move the cache
+
+This directory can contain the Linux helper’s playback cache, generated proxies, and pinned files. Each device manages its own local cache, so files cached or pinned on a Mac stay with that Mac.
+
+```sh
+strada-cli cache path
+strada-cli cache move '/mnt/fast-storage/Strada Cache'
+```
+
+Use an empty destination on a mounted drive that the `strada` user can write to. `move` stops the running helper for the copy and keeps the original cache for recovery. To point Strada at a directory without copying the existing cache, use `strada-cli cache set DIRECTORY`. [Cache storage and mount permissions](docs/installation.md#change-cache-storage)
+
 - [Installation, sign-in, and verification](docs/installation.md)
 - [Why the compatibility fixes are needed](docs/compatibility.md)
 
