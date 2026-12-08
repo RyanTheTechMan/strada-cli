@@ -71,10 +71,13 @@ strada-cli sign-out /path/to/account-client.exe
 
 ```sh
 strada-cli share '/mnt/media/Project Test'
+strada-cli list
 strada-cli unshare '/mnt/media/Project Test'
 ```
 
-Both commands use the Windows helper’s built-in share operations. For a mounted drive, use its Linux path as seen by the machine running Strada. The service account needs read access to the directory and traversal access to its parents. `unshare` removes the Strada share while keeping the media directory. On the Mac, look for the new device, open the share, and play a video. To generate proxies for footage in nested camera directories, open the context menu on the parent footage folder and choose **Create Proxies**.
+`share` and `unshare` use the Windows helper’s built-in share operations. For a mounted drive, use its Linux path as seen by the machine running Strada. The service account needs read access to the directory and traversal access to its parents. `unshare` removes the Strada share while keeping the media directory. On the Mac, look for the new device, open the share, and play a video. To generate proxies for footage in nested camera directories, open the context menu on the parent footage folder and choose **Create Proxies**.
+
+`strada-cli list` reads the helper’s local share records and can run while the helper is stopped. An offline share appears if its path is still in those records. The Mac app can show offline entries missing from this list. If you know the original Linux path, `strada-cli unshare DIRECTORY` can still remove such an entry.
 
 ## Change cache storage
 

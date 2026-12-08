@@ -11,6 +11,7 @@ Usage: sudo strada-cli COMMAND [ARGUMENTS]
   rename NAME             Set the Wine name used for Strada enrollment
   share DIRECTORY         Share a media directory
   unshare DIRECTORY       Stop sharing a media directory
+  list                    List locally saved shared folders
   cache [path|set|move]    Show, set, or move the helper cache
   status                  Show helper health and connection status
   start | stop | restart  Control the local Strada service
@@ -24,7 +25,7 @@ command=${1:-help}
 case "$command" in
     -h|--help|help) usage; exit 0 ;;
     update|cache) ;;
-    status|start|stop|restart) [[ $# = 1 ]] || { usage >&2; exit 2; } ;;
+    status|list|start|stop|restart) [[ $# = 1 ]] || { usage >&2; exit 2; } ;;
     rename) [[ $# = 2 ]] || { usage >&2; exit 2; } ;;
     share|unshare) [[ $# = 2 && $2 = /* ]] || { usage >&2; exit 2; } ;;
     login|logout|sign-out) [[ $# = 1 || ( $# = 2 && $2 = /* ) ]] || { usage >&2; exit 2; } ;;
@@ -176,6 +177,10 @@ case "$command" in
         ;;
     logs)
         exec journalctl --unit="$unit" --lines=50 "$@"
+        ;;
+    list)
+        run_as_strada list
+        exit 0
         ;;
     rename)
         rename_device "$1"

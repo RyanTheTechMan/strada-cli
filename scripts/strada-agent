@@ -113,6 +113,33 @@ case "${1:-run}" in
     health)
         health
         ;;
+    list)
+        # Query only saved root paths. Do not probe a filesystem that may be offline.
+        exec python3 - "$state/data/store.sqlite" <<'PY'
+from pathlib import Path
+import sqlite3
+import sys
+
+database = Path(sys.argv[1])
+if not database.is_file():
+    sys.exit("No local Strada share database found. Start the helper to initialize it.")
+
+try:
+    with sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True) as connection:
+        roots = connection.execute("SELECT root FROM shared_root_identities ORDER BY root").fetchall()
+except sqlite3.Error:
+    sys.exit("Could not read saved shares from this Strada database. Check that the helper has initialized and that its schema is supported.")
+
+if not roots:
+    print("No locally saved shared folders.")
+for (root,) in roots:
+    if root[:3].lower() == "z:\\":
+        path = root[2:].replace("\\", "/")
+        print(path if path.isprintable() else repr(path))
+    else:
+        print(f"Windows path: {root if root.isprintable() else repr(root)}")
+PY
+        ;;
     share|unshare)
         path=${2:?Supply an absolute media directory.}
         if [ "$1" = share ]; then
@@ -138,7 +165,7 @@ case "${1:-run}" in
         exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll "$1"
         ;;
     *)
-        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|share DIRECTORY|unshare DIRECTORY|login CLIENT|logout CLIENT]" >&2
+        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|list|share DIRECTORY|unshare DIRECTORY|login CLIENT|logout CLIENT]" >&2
         exit 2
         ;;
 esac

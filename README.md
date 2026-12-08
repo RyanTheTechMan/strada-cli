@@ -31,6 +31,7 @@ Use `strada-cli` from any directory.
 strada-cli login /path/to/strada-rpc.exe
 strada-cli status
 strada-cli share '/mnt/media/Project Test'
+strada-cli list
 strada-cli update
 ```
 
