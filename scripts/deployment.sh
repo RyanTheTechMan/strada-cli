@@ -6,7 +6,11 @@ downloads=/var/cache/strada-headless/downloads
 state=/var/lib/strada
 managed=/opt/strada-headless
 marker=$managed/install
+service_account=$managed/service-account
 config=/etc/strada-headless/strada.env
+unit_dir=/etc/systemd/system
+service_unit=strada-agent.service
+legacy_unit=strada.service
 wine=/usr/lib/wine/wine64
 compat_dlls=(nvcuda.dll nvcuvid.dll nvencodeapi64.dll)
 
@@ -49,6 +53,55 @@ validate_device_name() {
         fail "Use a single DNS label of up to 63 ASCII letters, numbers, or hyphens for the device name."
 }
 
+validate_account_name() {
+    local LC_ALL=C
+    [[ $1 =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$ ]] || fail "Invalid Linux user or group name: $1"
+}
+
+validate_service_account() {
+    local uid group_record gid
+    validate_account_name "$service_user"
+    validate_account_name "$service_group"
+    uid=$(id -u "$service_user") || fail "Linux user $service_user does not exist."
+    group_record=$(getent group "$service_group") || fail "Linux group $service_group does not exist."
+    IFS=: read -r _ _ gid _ <<< "$group_record"
+    [[ $uid != 0 && $gid != 0 ]] || fail "Select an unprivileged Linux user and group."
+}
+
+load_service_account() {
+    service_user=strada
+    service_group=strada
+    if [[ -e $service_account || -L $service_account ]]; then
+        local extra
+        [[ -f $service_account && ! -L $service_account ]] ||
+            fail "Unexpected service account file at $service_account."
+        read -r service_user service_group extra < "$service_account" ||
+            fail "Could not read the service account file."
+        [[ -z $extra ]] || fail "Invalid service account file."
+    fi
+    validate_service_account
+}
+
+installed_service_unit() {
+    if [[ -f $unit_dir/$service_unit || ! -f $unit_dir/$legacy_unit ]]; then
+        printf '%s\n' "$service_unit"
+    else
+        printf '%s\n' "$legacy_unit"
+    fi
+}
+
+as_service_user() {
+    runuser -u "$service_user" -g "$service_group" -- "$@"
+}
+
+verify_service_identity() {
+    local user group
+    user=$(systemctl show --property=User --value "$service_unit")
+    group=$(systemctl show --property=Group --value "$service_unit")
+    [[ $user = "$service_user" && $group = "$service_group" ]] ||
+        fail "The effective systemd user or group differs from the selected service account."
+}
+
 replace_file() {
     local source=$1 destination=$2 temporary
     temporary=$(mktemp -- "${destination%/*}/.strada-cli.XXXXXXXX") || return 1
@@ -65,20 +118,34 @@ require_wine() {
 
 resolve_release() {
     local metadata
+    local installer_args=()
+    if [[ -n ${installer:-} ]]; then
+        [[ -f $installer ]] || fail "Cannot read the local Windows installer at $installer."
+        installer=$(realpath -- "$installer")
+        installer_args=("$installer")
+    fi
     metadata=$(curl --fail --silent --show-error --location --retry 3 \
         --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' \
         "$strada_download_url/releases.stable.json" |
-        python3 "$repo_dir/scripts/strada-release.py") ||
-        fail "Could not determine Strada's latest stable release."
-    read -r version package_file package_sha256 <<< "$metadata"
+        python3 "$repo_dir/scripts/strada-release.py" -- "${installer_args[@]}") ||
+        fail "Could not verify a Strada Windows package using the stable release feed."
+    read -r version package_file package_sha256 package_offset package_size <<< "$metadata"
     release=$version+${package_sha256:0:16}
-    printf 'Latest Strada stable release: %s\n' "$version"
+    if [[ -n ${installer:-} ]]; then
+        printf 'Verified local Strada Windows package: %s\n' "$version"
+    else
+        printf 'Latest Strada stable release: %s\n' "$version"
+    fi
 }
 
 prepare_runtime() {
     if [[ ! -f $runtime/build ]]; then
+        local installer_args=()
+        if [[ -n ${installer:-} ]]; then
+            installer_args=("$installer" "$package_offset" "$package_size")
+        fi
         "$repo_dir/scripts/build-runtime.sh" "$runtime" "$downloads" "$mode" \
-            "$release" "$package_file" "$package_sha256" "$installer"
+            "$release" "$package_file" "$package_sha256" "${installer_args[@]}"
     fi
     [[ $(cat "$runtime/build") = "$release $mode" &&
         $(cat "$runtime/package.sha256") = "$package_sha256" ]] ||

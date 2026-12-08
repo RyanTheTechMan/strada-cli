@@ -4,8 +4,8 @@ set -Eeuo pipefail
 umask 022
 
 repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-if (( $# < 6 || $# > 7 )); then
-    printf 'Usage: %s NEW_RUNTIME_DIR DOWNLOAD_DIR proxy|stock RELEASE PACKAGE SHA256 [LOCAL_INSTALLER]\n' "$0" >&2
+if (( $# != 6 && $# != 9 )); then
+    printf 'Usage: %s NEW_RUNTIME_DIR DOWNLOAD_DIR proxy|stock RELEASE PACKAGE SHA256 [LOCAL_INSTALLER OFFSET SIZE]\n' "$0" >&2
     exit 2
 fi
 
@@ -64,14 +64,9 @@ if [[ -z $installer ]]; then
         "$package_sha256"
     package=$downloaded
 else
-    package=$(realpath -- "$installer")
-    if ! check_sha "$package_sha256" "$package"; then
-        if [[ $package_sha256 != 61db8a5bd41f4450743ab9a65e70a95dfbf0701d5acd4404cba07273ba0f961e ]] ||
-            ! check_sha 713d1ca482d7542a007a8da49fb534d40ddf93122addf48906b30175d031ea0a "$package"; then
-            printf 'The supplied installer does not match the latest full package for Strada %s.\n' "$version" >&2
-            exit 1
-        fi
-    fi
+    package=$work_dir/$package_file
+    python3 "$repo_dir/scripts/strada-release.py" --copy-verified-package \
+        "$installer" "$package" "$8" "$9" "$package_sha256"
 fi
 
 python3 "$repo_dir/scripts/extract_strada.py" "$package" "$work_dir/extracted"

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Build the proxy-capability variant of Strada 2026.12.3-1."""
+"""Apply the verified proxy-capability patch to a Strada Windows helper."""
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import struct
 
 
-STOCK_SHA256 = "14bb1061c404451559c48f139dac15297c9201f080fee5413f592755c7e0ecf8"
-PATCHED_SHA256 = "6b3b9700b2a0759668197aa5334b24b0b21e3f48a0c1f3ba9bfa1441f45338d1"
-REMOVAL_RVA = 0x64B9DF9
-NEXT_REMOVAL_RVA = 0x64B9EFA
+PATCH_FILE = Path(__file__).resolve().parents[1] / "patches/strada-proxy-capability.json"
 
 
-def patch_helper(stock):
+def patch_helper(stock, patch):
+    removal_rva = int(patch["removal_rva"], 16)
+    next_removal_rva = int(patch["next_removal_rva"], 16)
     pe = struct.unpack_from("<I", stock, 0x3C)[0]
     if stock[pe:pe + 6] != b"PE\0\0\x64\x86":
         raise ValueError("Expected an x86-64 PE image")
@@ -27,19 +27,19 @@ def patch_helper(stock):
             break
     else:
         raise ValueError("The PE image has no .text section")
-    if not address <= REMOVAL_RVA < NEXT_REMOVAL_RVA < address + size:
+    if not address <= removal_rva < next_removal_rva < address + size:
         raise ValueError("Unexpected addresses for the capability removals")
 
-    offset = raw + REMOVAL_RVA - address
-    successor = raw + NEXT_REMOVAL_RVA - address
-    if (stock[offset:offset + 7] != bytes.fromhex("48 8d 15 20 7f a4 00")
-            or stock[successor:successor + 7] != bytes.fromhex("48 8d 15 20 7e a4 00")):
+    offset = raw + removal_rva - address
+    successor = raw + next_removal_rva - address
+    if (stock[offset:offset + 7] != bytes.fromhex(patch["expected_removal"])
+            or stock[successor:successor + 7] != bytes.fromhex(patch["expected_next_removal"])):
         raise ValueError("The capability function does not match the verified build")
     # Skip the removal of proxy capability 0x10. The 0x12 removal still runs.
-    displacement = NEXT_REMOVAL_RVA - (REMOVAL_RVA + 5)
+    displacement = next_removal_rva - (removal_rva + 5)
     jump = b"\xe9" + struct.pack("<i", displacement) + b"\x90\x90"
     result = stock[:offset] + jump + stock[offset + len(jump):]
-    if hashlib.sha256(result).hexdigest() != PATCHED_SHA256:
+    if hashlib.sha256(result).hexdigest() != patch["patched_sha256"]:
         raise ValueError("Unexpected patched image checksum")
     return result
 
@@ -52,16 +52,17 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
+        patch = json.loads(PATCH_FILE.read_text())
         stock = args.stock.read_bytes()
-        if hashlib.sha256(stock).hexdigest() != STOCK_SHA256:
+        if hashlib.sha256(stock).hexdigest() != patch["stock_sha256"]:
             if args.allow_unknown_build:
                 print("Using the official executable. No verified proxy patch matches this build.")
                 return
-            raise ValueError("Only the verified Strada 2026.12.3-1 helper can be patched")
-        result = patch_helper(stock)
+            raise ValueError(f"Only the verified Strada {patch['version']} helper can be patched")
+        result = patch_helper(stock, patch)
         with args.output.open("xb") as output:
             output.write(result)
-    except (OSError, ValueError) as error:
+    except (OSError, KeyError, ValueError, struct.error) as error:
         parser.exit(1, f"Proxy capability patch failed: {error}\n")
 
 

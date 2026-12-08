@@ -1,0 +1,9 @@
+{
+  "version": "2026.12.3-1",
+  "stock_sha256": "14bb1061c404451559c48f139dac15297c9201f080fee5413f592755c7e0ecf8",
+  "patched_sha256": "6b3b9700b2a0759668197aa5334b24b0b21e3f48a0c1f3ba9bfa1441f45338d1",
+  "removal_rva": "0x64b9df9",
+  "next_removal_rva": "0x64b9efa",
+  "expected_removal": "48 8d 15 20 7f a4 00",
+  "expected_next_removal": "48 8d 15 20 7e a4 00"
+}

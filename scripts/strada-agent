@@ -115,7 +115,7 @@ case "${1:-run}" in
         if [ "$1" = share ]; then
             directory=$(realpath -e -- "$path")
             if [ ! -d "$directory" ] || [ ! -r "$directory" ] || [ ! -x "$directory" ]; then
-                printf '%s\n' 'The media directory must be readable and traversable by strada.' >&2
+                printf '%s\n' 'The service user needs read and traversal access to the media directory.' >&2
                 exit 2
             fi
             action=add-shared-folder
@@ -129,7 +129,7 @@ case "${1:-run}" in
     login|logout)
         client=${2:?Supply the absolute path to a local account client.}
         if [ ! -f "$client" ] || [ ! -r "$client" ]; then
-            printf '%s\n' 'The account client must be readable by strada.' >&2
+            printf '%s\n' 'The account client must be readable by the service user.' >&2
             exit 2
         fi
         exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll "$1"

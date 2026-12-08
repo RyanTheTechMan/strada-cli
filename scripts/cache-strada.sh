@@ -71,6 +71,8 @@ if [[ $action = path ]]; then
 fi
 
 lock_deployment
+load_service_account
+unit=$(installed_service_unit)
 current=$(cache_setting "$config")
 [[ $current = /* ]] || fail "The existing cache directory must use an absolute path."
 previous=$(realpath -m -- "$current")
@@ -93,16 +95,16 @@ if [[ $state/ = "$destination/"* || $previous/ = "$destination/"* ||
     fail "The new cache directory must be separate from the current cache and Strada state."
 fi
 
-runuser -u strada -- mkdir -p -- "$destination" ||
-    fail "Create a cache directory writable by strada at $destination."
+as_service_user mkdir -p -- "$destination" ||
+    fail "Create a cache directory writable by $service_user at $destination."
 for permission in -r -w -x; do
-    runuser -u strada -- test "$permission" "$destination" ||
-        fail "The strada user needs read, write, and traversal access to $destination."
+    as_service_user test "$permission" "$destination" ||
+        fail "The $service_user user needs read, write, and traversal access to $destination."
 done
 
 if [[ $action = move ]]; then
-    runuser -u strada -- test -d "$previous" || fail "The current cache directory is unavailable."
-    existing=$(runuser -u strada -- find "$destination" -mindepth 1 -maxdepth 1 -print -quit)
+    as_service_user test -d "$previous" || fail "The current cache directory is unavailable."
+    existing=$(as_service_user find "$destination" -mindepth 1 -maxdepth 1 -print -quit)
     [[ -z $existing ]] || fail "Use an empty directory for cache move, or use cache set to reuse an existing cache."
 fi
 
@@ -115,14 +117,14 @@ finish() {
     trap - EXIT HUP INT TERM
     if "$changing"; then
         printf '%s\n' 'Cache switch failed. Restoring the previous service configuration.' >&2
-        if "$was_active"; then systemctl stop strada.service || true; fi
+        if "$was_active"; then systemctl stop "$unit" || true; fi
         if ! replace_file "$work/previous" "$config"; then
             printf 'Recovery configuration is saved in %s/previous.\n' "$work" >&2
             exit 1
         fi
         if "$was_active"; then
-            systemctl reset-failed strada.service || true
-            systemctl start strada.service || result=1
+            systemctl reset-failed "$unit" || true
+            systemctl start "$unit" || result=1
         fi
     fi
     rm -rf -- "$work"
@@ -136,7 +138,7 @@ trap 'exit 143' TERM
 cp -p -- "$config" "$work/previous"
 cp -p -- "$config" "$work/next"
 cache_setting "$work/next" "$destination"
-case "$(systemctl show --property=ActiveState --value strada.service)" in
+case "$(systemctl show --property=ActiveState --value "$unit")" in
     active) was_active=true ;;
     inactive|failed) ;;
     *) fail "Let the current Strada service operation finish before changing its cache." ;;
@@ -144,14 +146,14 @@ esac
 
 changing=true
 if "$was_active"; then
-    systemctl stop strada.service
+    systemctl stop "$unit"
 fi
 if [[ $action = move ]]; then
-    runuser -u strada -- cp -a --no-preserve=ownership -- "$previous/." "$destination"
+    as_service_user cp -a --no-preserve=ownership -- "$previous/." "$destination"
 fi
 replace_file "$work/next" "$config"
 if "$was_active"; then
-    systemctl start strada.service
+    systemctl start "$unit"
     "$repo_dir/scripts/strada-cli" status
 fi
 changing=false

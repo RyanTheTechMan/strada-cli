@@ -1,0 +1,15 @@
+Accept an on-link IPv6 /0 and build IP Helper as an application-local DLL.
+
+--- a/dlls/iphlpapi/iphlpapi_main.c
++++ b/dlls/iphlpapi/iphlpapi_main.c
+@@ -1131,5 +1130,0 @@
+-                    if (prefix_len == 0)
+-                    {
+-                        err = ERROR_INVALID_DATA;
+-                        goto err;
+-                    }
+--- a/tools/makedep.c
++++ b/tools/makedep.c
+@@ -3507 +3507 @@
+-    if (arch) output_filename( "-Wl,--wine-builtin" );
++    if (arch && strcmp( make->module, "iphlpapi.dll" )) output_filename( "-Wl,--wine-builtin" );

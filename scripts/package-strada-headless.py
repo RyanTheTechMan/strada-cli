@@ -10,11 +10,14 @@ import tarfile
 
 FILES = {
     "README.md",
+    "bootstrap.sh",
     "config/strada.env.example",
     "docs/compatibility.md",
     "docs/installation.md",
     "install.sh",
     "patches/nvenc-input-formats.patch",
+    "patches/strada-proxy-capability.json",
+    "patches/wine-iphlpapi.patch",
     "scripts/build-runtime.sh",
     "scripts/build-wine-iphlpapi.sh",
     "scripts/cache-strada.sh",
@@ -24,14 +27,14 @@ FILES = {
     "scripts/gst-encoder-probe.go",
     "scripts/install-strada-service.sh",
     "scripts/package-strada-headless.py",
-    "scripts/strada-headless",
+    "scripts/strada-agent",
     "scripts/strada-cli",
     "scripts/strada-release.py",
     "scripts/update-strada.sh",
     "scripts/wine-network-probe.go",
-    "systemd/strada.service",
 }
 EXECUTABLES = {
+    "bootstrap.sh",
     "install.sh",
     "scripts/build-runtime.sh",
     "scripts/build-wine-iphlpapi.sh",
@@ -40,7 +43,7 @@ EXECUTABLES = {
     "scripts/extract_strada.py",
     "scripts/install-strada-service.sh",
     "scripts/package-strada-headless.py",
-    "scripts/strada-headless",
+    "scripts/strada-agent",
     "scripts/strada-cli",
     "scripts/update-strada.sh",
 }

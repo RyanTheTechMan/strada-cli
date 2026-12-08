@@ -4,13 +4,21 @@ Run the Strada Windows helper under Wine on Debian Linux or in an unprivileged P
 
 ## Quick start
 
-Start on Debian 13 amd64 with systemd and working `nvidia-smi`. Copy this repository to the Linux machine or LXC, then run as root.
+Start on Debian 13 amd64 with systemd and working `nvidia-smi`. With `curl` installed, paste this as root on the Linux machine or inside the LXC.
+
+```sh
+bootstrap=$(curl -fsSL https://raw.githubusercontent.com/RyanTheTechMan/strada-cli/main/bootstrap.sh) && bash -c "$bootstrap" --
+```
+
+The command downloads the project and runs the interactive installer. To review the files first or supply a local installer, clone or download this repository and run the installer from that directory.
 
 ```sh
 ./install.sh
 ```
 
-The installer finds the latest stable Strada release, verifies the download, configures Wine and NVIDIA compatibility, and starts `strada.service`. The setup prompt defaults to creating a dedicated `strada` user with GPU access. Pass `--name NAME` to choose a Strada display name before first sign-in.
+The installer automatically downloads and verifies the latest stable Windows package from Strada's release feed. Setup asks which Linux user and group should run the helper, defaults to a dedicated `strada` user with GPU access, and generates `strada-agent.service` on the machine. Pass `--name NAME` to choose a Strada display name before first sign-in.
+
+If you already have a [Windows setup EXE](https://download.strada.tech/langohr/stable/Strada-stable-Setup.exe), you can use it with `./install.sh --installer /path/to/Strada-stable-Setup.exe`. The installer verifies the embedded package against Strada's stable feed before extracting it.
 
 After installation, use `strada-cli` from any directory.
 
@@ -32,7 +40,7 @@ strada-cli cache path
 strada-cli cache move '/mnt/fast-storage/Strada Cache'
 ```
 
-Use an empty destination on a mounted drive that the `strada` user can write to. `move` stops the running helper for the copy and keeps the original cache for recovery. To point Strada at a directory without copying the existing cache, use `strada-cli cache set DIRECTORY`. [Cache storage and mount permissions](docs/installation.md#change-cache-storage)
+Use an empty destination on a mounted drive that the service user can write to. `move` stops the running helper for the copy and keeps the original cache for recovery. To point Strada at a directory without copying the existing cache, use `strada-cli cache set DIRECTORY`. [Cache storage and mount permissions](docs/installation.md#change-cache-storage)
 
 - [Installation, sign-in, and verification](docs/installation.md)
 - [Why the compatibility fixes are needed](docs/compatibility.md)

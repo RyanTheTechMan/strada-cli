@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build an application-local IP Helper module for Debian Wine 10.0~repack-6.
 set -eu
+repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
 if [ "$#" -ne 3 ]; then
     printf '%s\n' "Usage: $0 wine-10.0.tar.xz wine_10.0~repack-6.debian.tar.xz /path/to/iphlpapi.dll" >&2
@@ -27,12 +28,7 @@ tar -xJf "$debian" -C "$build_dir" debian/patches/warnings/uninitialized-variabl
 cd "$build_dir/wine-10.0"
 patch --batch --forward -p1 < "$build_dir/debian/patches/warnings/uninitialized-variables.patch"
 
-# An on-link IPv6 /0 is a valid route. Keep its prefix and the DNS server list.
-sed -i '/if (prefix_len == 0)/,+4d' dlls/iphlpapi/iphlpapi_main.c
-
-# Build this DLL for application-local loading, without Wine's builtin marker.
-# All other DLL targets retain the original linker flags.
-sed -i 's/if (arch) output_filename( "-Wl,--wine-builtin" );/if (arch \&\& strcmp( make->module, "iphlpapi.dll" )) output_filename( "-Wl,--wine-builtin" );/' tools/makedep.c
+patch --batch --forward -p1 < "$repo_dir/patches/wine-iphlpapi.patch"
 
 ./configure --enable-win64 --with-mingw --without-x --without-freetype --disable-tests
 make -j "${JOBS:-4}" dlls/iphlpapi/x86_64-windows/iphlpapi.dll

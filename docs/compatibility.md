@@ -34,4 +34,4 @@ Systemd runs Strada as the dedicated guest user and restarts it on failure. Xvfb
 
 A fresh Wine prefix reached the Strada helper’s health endpoint both with Xvfb and with no display. In both cases the bundled GStreamer used CUDA scaling and NVENC to encode 90 HEVC frames on the RTX 5090. The service still uses Xvfb for the verified end-to-end Mac playback and proxy workflow. Device sign-in and a proxy job initiated from the Mac remain to be tested without a display.
 
-The compatibility files are fetched or built on the target guest. The source archive contains the installer, patches, launcher, service unit, and documentation. Each upstream component retains its own license.
+The compatibility changes live in [`patches/`](../patches). It contains the Wine IP Helper and NVENC source patches, plus the checksum-verified patch recipe for Strada’s Windows executable. The installer applies them locally and generates `strada-agent.service` from the selected Linux account. Each upstream component retains its own license.

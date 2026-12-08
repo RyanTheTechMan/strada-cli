@@ -9,11 +9,13 @@ mode=proxy
 device_name=
 installer=
 assume_yes=false
+chosen_user=
+chosen_group=
 
 usage() {
     cat <<'USAGE'
 Usage: sudo ./install.sh [--name DNS_LABEL] [--stock-helper] [--installer FILE] [--yes]
-                         [--downloads DIRECTORY]
+                         [--downloads DIRECTORY] [--user USER] [--group GROUP]
 
 Install Strada on Debian 13 amd64 with working NVIDIA access.
 Installs the latest stable Windows helper. Use --stock-helper to keep the
@@ -26,12 +28,14 @@ while (( $# )); do
         -h|--help) usage; exit 0 ;;
         -y|--yes) assume_yes=true; shift ;;
         --stock-helper) mode=stock; shift ;;
-        --name|--installer|--downloads)
+        --name|--installer|--downloads|--user|--group)
             (( $# >= 2 )) && [[ -n $2 && $2 != --* ]] || fail "Missing value for $1"
             case "$1" in
                 --name) device_name=$2 ;;
                 --installer) installer=$2 ;;
                 --downloads) downloads=$2 ;;
+                --user) chosen_user=$2 ;;
+                --group) chosen_group=$2 ;;
             esac
             shift 2 ;;
         *) usage >&2; fail "Unknown argument: $1" ;;
@@ -45,6 +49,7 @@ fi
 
 lock_deployment
 
+[[ ! -L $marker ]] || fail "Unexpected installation marker link at $marker."
 if [[ -f $marker ]]; then
     read -r installed_release installed_mode installed_name < "$marker"
     [[ $installed_mode = "$mode" ]] ||
@@ -52,9 +57,16 @@ if [[ -f $marker ]]; then
     [[ -z $device_name || $device_name = "$installed_name" ]] ||
         fail "For an existing installation, use strada-cli rename NAME."
     device_name=$installed_name
-elif [[ -e $config || -e /etc/systemd/system/strada.service || -e $state/wineprefix ||
-        -e $state/data || -e /usr/local/libexec/strada-headless ]] ||
-     systemctl cat strada.service >/dev/null 2>&1; then
+    [[ $(installed_service_unit) = "$service_unit" ]] ||
+        fail "Use ./scripts/strada-cli update to migrate the existing installation."
+    load_service_account
+    [[ ( -z $chosen_user || $chosen_user = "$service_user" ) &&
+        ( -z $chosen_group || $chosen_group = "$service_group" ) ]] ||
+        fail "This installation already uses $service_user:$service_group."
+elif [[ -e $config || -e $state/wineprefix || -e $state/data || -e /usr/local/libexec/strada-headless ||
+        -e /usr/local/libexec/strada-agent ]] ||
+     systemctl cat "$service_unit" >/dev/null 2>&1 ||
+     systemctl cat "$legacy_unit" >/dev/null 2>&1; then
     fail "An existing Strada installation was found. This installer only provisions a fresh guest."
 fi
 if command -v nvidia-smi >/dev/null; then
@@ -68,13 +80,34 @@ for lib in libcuda.so.1 libnvidia-encode.so.1 libnvcuvid.so.1; do
 done
 
 create_user=false
-if ! id strada >/dev/null 2>&1; then
-    confirm_default_yes "Create the dedicated strada user with NVIDIA video access?" ||
-        fail "Create the unprivileged strada account with home $state before continuing."
-    create_user=true
-else
-    [[ $(id -u strada) != 0 && $(getent passwd strada | cut -d: -f6) = "$state" ]] ||
-        fail "The existing strada account must be unprivileged and use home $state."
+if [[ ! -f $marker ]]; then
+    if [[ -z $chosen_user && -t 0 && $assume_yes = false ]]; then
+        read -r -p 'Linux service user [strada]: ' chosen_user || exit 1
+    fi
+    service_user=${chosen_user:-strada}
+    validate_account_name "$service_user"
+    if group_default=$(id -gn "$service_user" 2>/dev/null); then
+        [[ $(id -u "$service_user") != 0 ]] || fail "Select an unprivileged Linux user."
+    else
+        group_default=$service_user
+        create_user=true
+    fi
+    if [[ -z $chosen_group && -t 0 && $assume_yes = false ]]; then
+        read -r -p "Linux service group [$group_default]: " chosen_group || exit 1
+    fi
+    service_group=${chosen_group:-$group_default}
+    validate_account_name "$service_group"
+    if group_record=$(getent group "$service_group"); then
+        IFS=: read -r _ _ gid _ <<< "$group_record"
+        [[ $gid != 0 ]] || fail "Select an unprivileged Linux group."
+    else
+        [[ $create_user = true && $service_group = "$service_user" ]] ||
+            fail "Linux group $service_group does not exist."
+    fi
+    if "$create_user"; then
+        confirm_default_yes "Create the dedicated $service_user user with NVIDIA video access?" ||
+            fail "Choose or create an unprivileged service account before continuing."
+    fi
 fi
 
 if [[ ! -f $marker ]]; then
@@ -94,32 +127,45 @@ if [[ -f $marker && $installed_release != "$release" ]]; then
 fi
 
 if "$create_user"; then
-    useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin strada
+    if getent group "$service_group" >/dev/null; then
+        group_option=(--gid "$service_group")
+    else
+        group_option=(--user-group)
+    fi
+    useradd --system "${group_option[@]}" --home-dir "$state" --shell /usr/sbin/nologin -- "$service_user"
 fi
+validate_service_account
 for group in video render; do
     if getent group "$group" >/dev/null &&
-        ! id -Gn strada | tr ' ' '\n' | grep -Fxq "$group" &&
-        { "$create_user" || confirm_default_yes "Add the existing strada user to $group for GPU access?"; }; then
-        usermod -aG "$group" strada
+        ! id -Gn "$service_user" | tr ' ' '\n' | grep -Fxq "$group" &&
+        { "$create_user" || confirm_default_yes "Add the existing $service_user user to $group for GPU access?"; }; then
+        usermod -aG "$group" -- "$service_user"
     fi
 done
-runuser -u strada -- nvidia-smi -L || fail "The strada service user cannot access the NVIDIA GPU."
+as_service_user nvidia-smi -L || fail "The $service_user service user cannot access the NVIDIA GPU."
 
 install -d -m 0755 "$managed"
 prepare_runtime
 if [[ ! -f $marker ]]; then
+    if [[ -e $service_account || -L $service_account ]]; then
+        [[ -f $service_account && ! -L $service_account &&
+            $(cat "$service_account") = "$service_user $service_group" ]] ||
+            fail "The pending installation already has a different service account."
+    else
+        (set -C; printf '%s %s\n' "$service_user" "$service_group" > "$service_account")
+    fi
     (set -C; printf '%s %s %s\n' "$release" "$mode" "$device_name" > "$marker")
 fi
 
-install -d -m 0750 -o strada -g strada "$state"
+install -d -m 0750 -o "$service_user" -g "$service_group" "$state"
 for directory in data cache logs home; do
-    install -d -m 0700 -o strada -g strada "$state/$directory"
+    install -d -m 0700 -o "$service_user" -g "$service_group" "$state/$directory"
 done
 wine_env=(HOME="$state" WINEPREFIX="$state/wineprefix" WINEARCH=win64 WINEDLLOVERRIDES=mscoree,mshtml= WINEDEBUG=-all)
 if [[ ! -f $state/wineprefix/system.reg || ! -f $state/wineprefix/drive_c/windows/system32/kernel32.dll ]]; then
     printf 'Initializing the dedicated Wine prefix\n'
-    runuser -u strada -- env "${wine_env[@]}" xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' "$wine" wineboot.exe -u
-    runuser -u strada -- env "${wine_env[@]}" /usr/lib/wine/wineserver64 -k
+    as_service_user env "${wine_env[@]}" xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' "$wine" wineboot.exe -u
+    as_service_user env "${wine_env[@]}" /usr/lib/wine/wineserver64 -k
 fi
 for dll in "${compat_dlls[@]}"; do
     target=$state/wineprefix/drive_c/windows/system32/$dll
@@ -127,7 +173,7 @@ for dll in "${compat_dlls[@]}"; do
         continue
     fi
     [[ ! -e $target && ! -L $target ]] || fail "Refusing to replace the existing $target."
-    runuser -u strada -- ln -s -- "$runtime/compat/$dll" "$target"
+    as_service_user ln -s -- "$runtime/compat/$dll" "$target"
 done
 
 install -d -m 0755 /etc/strada-headless
@@ -153,9 +199,10 @@ GST_CUDA_NVRTC_LIBNAME='$app_path\nvrtc64_120_0.dll'
 CONFIG
     mv -nT -- "$config_tmp" "$config"
 fi
-"$repo_dir/scripts/install-strada-service.sh"
+"$repo_dir/scripts/install-strada-service.sh" "$service_user" "$service_group"
 systemctl daemon-reload
-systemctl enable --now strada.service
+verify_service_identity
+systemctl enable --now "$service_unit"
 /usr/local/bin/strada-cli status
 report_proxy_mode
 

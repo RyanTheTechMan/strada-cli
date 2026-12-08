@@ -54,12 +54,16 @@ if [[ ! -r $repo_dir/scripts/deployment.sh ]]; then
     exit 1
 fi
 . "$repo_dir/scripts/deployment.sh"
+unit=$(installed_service_unit)
 
 run_as_strada() {
+    local launcher=/usr/local/libexec/strada-agent
+    if [[ $unit = "$legacy_unit" ]]; then launcher=/usr/local/libexec/strada-headless; fi
+    load_service_account
     systemd-run --quiet --wait --pipe --collect \
-        --property=User=strada --property=Group=strada --property=NoNewPrivileges=yes \
+        --property=User="$service_user" --property=Group="$service_group" --property=NoNewPrivileges=yes \
         --property=EnvironmentFile="$config" \
-        /usr/local/libexec/strada-headless "$@"
+        "$launcher" "$@"
 }
 
 show_status() {
@@ -114,20 +118,20 @@ else:
     path.write_text(text + setting)
 PY
     if ! cmp -s -- "$work/next" "$work/previous"; then
-        service_state=$(systemctl show --property=ActiveState --value strada.service)
+        service_state=$(systemctl show --property=ActiveState --value "$unit")
         case "$service_state" in
             active|inactive|failed) ;;
             *) fail "Let the current Strada service operation finish before renaming." ;;
         esac
         replace_file "$work/next" "$config"
         if [[ $service_state = active ]]; then
-            if ! (systemctl restart strada.service && show_status); then
+            if ! (systemctl restart "$unit" && show_status); then
                 if ! replace_file "$work/previous" "$config"; then
                     trap - EXIT
                     fail "Could not restore the old name. The saved configuration is in $work/previous."
                 fi
-                systemctl reset-failed strada.service || true
-                systemctl restart strada.service || fail "The previous name was restored, but the service failed to restart."
+                systemctl reset-failed "$unit" || true
+                systemctl restart "$unit" || fail "The previous name was restored, but the service failed to restart."
                 fail "The new setting failed the health check. The previous name was restored."
             fi
         fi
@@ -145,10 +149,10 @@ case "$command" in
         ;;
     start|stop|restart)
         lock_deployment
-        exec systemctl "$command" strada.service
+        exec systemctl "$command" "$unit"
         ;;
     logs)
-        exec journalctl --unit=strada.service --lines=50 "$@"
+        exec journalctl --unit="$unit" --lines=50 "$@"
         ;;
     rename)
         rename_device "$1"
@@ -156,7 +160,7 @@ case "$command" in
         ;;
 esac
 
-systemctl is-active --quiet strada.service || fail "Start the helper with strada-cli start."
+systemctl is-active --quiet "$unit" || fail "Start the helper with strada-cli start."
 case "$command" in
     status)
         show_status

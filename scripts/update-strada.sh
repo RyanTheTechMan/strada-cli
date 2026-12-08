@@ -37,6 +37,24 @@ read -r installed_release mode device_name < "$marker"
 [[ $installed_release =~ ^[0-9]+(\.[0-9]+){2,3}(-[0-9]+)?(\+[a-f0-9]{16})?$ &&
     ( $mode = proxy || $mode = stock ) ]] ||
     fail "The Strada installation marker is invalid."
+load_service_account
+previous_unit=$(installed_service_unit)
+migrating=false
+restore_enablement=false
+enable_options=()
+enabled=false
+if [[ $previous_unit = "$legacy_unit" ]]; then
+    grep -Fxq 'ExecStart=/usr/local/libexec/strada-headless run' "$unit_dir/$legacy_unit" ||
+        fail "The legacy systemd unit is not managed by this installer."
+    migrating=true
+    legacy_mode=$(systemctl is-enabled "$legacy_unit" 2>/dev/null || true)
+    case "$legacy_mode" in
+        enabled) enabled=true ;;
+        enabled-runtime) enabled=true; enable_options=(--runtime) ;;
+        disabled) ;;
+        *) fail "The legacy unit has an unsupported enablement state: $legacy_mode." ;;
+    esac
+fi
 require_wine
 resolve_release
 dpkg --compare-versions "$version" ge "${installed_release%%+*}" ||
@@ -57,12 +75,13 @@ prepare_runtime
 work=$(mktemp -d -- "$managed/.update.XXXXXXXX")
 changing=false
 was_active=false
+new_unit_loaded=false
 targets=()
 
 set_wine_links() {
     local release=$1 dll
     for dll in "${compat_dlls[@]}"; do
-        runuser -u strada -- ln -sfnT -- "$release/compat/$dll" "$prefix_system32/$dll" || return 1
+        as_service_user ln -sfnT -- "$release/compat/$dll" "$prefix_system32/$dll" || return 1
     done
 }
 
@@ -71,7 +90,12 @@ finish() {
     trap - EXIT HUP INT TERM
     if "$changing"; then
         printf '%s\n' 'Update failed. Restoring the previous service files and runtime.' >&2
-        systemctl stop strada.service || rollback_error=1
+        if "$new_unit_loaded" || ! "$migrating"; then
+            systemctl stop "$service_unit" || rollback_error=1
+        fi
+        if "$restore_enablement"; then
+            systemctl disable "${enable_options[@]}" "$service_unit" || rollback_error=1
+        fi
         for destination in "${targets[@]}"; do
             if [[ -f $work/old$destination ]]; then
                 replace_file "$work/old$destination" "$destination" || rollback_error=1
@@ -83,9 +107,12 @@ finish() {
             set_wine_links "$previous" || rollback_error=1
         fi
         systemctl daemon-reload || rollback_error=1
+        if "$restore_enablement"; then
+            systemctl enable "${enable_options[@]}" "$previous_unit" || rollback_error=1
+        fi
         if "$was_active"; then
-            systemctl reset-failed strada.service || true
-            systemctl start strada.service && "$repo_dir/scripts/strada-cli" status || rollback_error=1
+            systemctl reset-failed "$previous_unit" || true
+            systemctl start "$previous_unit" && "$repo_dir/scripts/strada-cli" status || rollback_error=1
         fi
         if (( rollback_error )); then
             printf 'Check the service and saved files in %s. Automatic recovery did not complete.\n' "$work" >&2
@@ -100,7 +127,21 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-DESTDIR=$work/new "$repo_dir/scripts/install-strada-service.sh"
+DESTDIR=$work/new "$repo_dir/scripts/install-strada-service.sh" "$service_user" "$service_group"
+if "$migrating"; then
+    for override in "$unit_dir/$legacy_unit.d/"*.conf; do
+        [[ -f $override ]] || continue
+        destination=$unit_dir/$service_unit.d/${override##*/}
+        if [[ ! -e $destination && ! -L $destination ]]; then
+            install -d -- "$work/new${destination%/*}"
+            cp -pL -- "$override" "$work/new$destination"
+        fi
+    done
+fi
+if [[ ! -f $service_account ]]; then
+    install -d -- "$work/new${service_account%/*}"
+    printf '%s %s\n' "$service_user" "$service_group" > "$work/new$service_account"
+fi
 if [[ $previous != "$runtime" ]]; then
     install -d -- "$work/new${config%/*}" "$work/new${marker%/*}"
     cp -p -- "$config" "$work/new$config"
@@ -164,7 +205,7 @@ if (( ${#targets[@]} == 0 )); then
     exit 0
 fi
 
-case "$(systemctl show --property=ActiveState --value strada.service)" in
+case "$(systemctl show --property=ActiveState --value "$previous_unit")" in
     active) was_active=true ;;
     inactive|failed) ;;
     *) fail "Let the current Strada service operation finish before updating." ;;
@@ -172,18 +213,26 @@ esac
 
 changing=true
 if "$was_active"; then
-    systemctl stop strada.service
+    systemctl stop "$previous_unit"
 fi
 for destination in "${targets[@]}"; do
+    install -d -- "${destination%/*}"
     replace_file "$work/new$destination" "$destination"
 done
 if [[ $previous != "$runtime" ]]; then
     set_wine_links "$runtime"
 fi
 systemctl daemon-reload
+new_unit_loaded=true
+verify_service_identity
 if "$was_active"; then
-    systemctl start strada.service
+    systemctl start "$service_unit"
     /usr/local/bin/strada-cli status
+fi
+if "$enabled"; then
+    restore_enablement=true
+    systemctl disable "${enable_options[@]}" "$previous_unit"
+    systemctl enable "${enable_options[@]}" "$service_unit"
 fi
 changing=false
 printf 'Updated Strada to %s (%s).\n' "$version" "$mode"
