@@ -70,6 +70,9 @@ if [[ $action = path ]]; then
     exit 0
 fi
 
+# The service account cannot traverse a caller's private directory, such as /root.
+# All paths used by set and move are absolute.
+cd /
 lock_deployment
 load_service_account
 unit=$(installed_service_unit)
@@ -104,7 +107,8 @@ done
 
 if [[ $action = move ]]; then
     as_service_user test -d "$previous" || fail "The current cache directory is unavailable."
-    existing=$(as_service_user find "$destination" -mindepth 1 -maxdepth 1 -print -quit)
+    existing=$(as_service_user find "$destination" -mindepth 1 -maxdepth 1 -print -quit) ||
+        fail "Could not check whether the cache directory is empty: $destination."
     [[ -z $existing ]] || fail "Use an empty directory for cache move, or use cache set to reuse an existing cache."
 fi
 
