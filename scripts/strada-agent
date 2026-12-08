@@ -60,6 +60,14 @@ case "${1:-run}" in
         exec xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' "$launcher" serve-wine
         ;;
     serve-wine)
+        # This build's proxy source cannot use some HEVC frames from the CUDA decoder.
+        case "${app%/}" in
+            */releases/2026.12.3-1+61db8a5bd41f4450-proxy/app)
+                if [ "${GST_PLUGIN_FEATURE_RANK+x}" != x ]; then
+                    export GST_PLUGIN_FEATURE_RANK=avdec_h265:512,nvh265dec:0
+                fi
+                ;;
+        esac
         # Wine's certificate revocation cache needs the service profile's LocalLow folder.
         mkdir -p -- "$WINEPREFIX/drive_c/users/$(id -un)/AppData/LocalLow"
         if [ -n "$windows_dns_hostname" ]; then

@@ -22,6 +22,19 @@ Strada ships a Windows build of GStreamer. The Wine wrappers connect its CUDA, N
 
 On the RTX 5090, Strada’s GStreamer runtime produced HEVC with CUDA scaling and the NVIDIA encoder. The application also produced validated proxies from real camera footage requested from the Mac.
 
+### iPhone HEVC proxy decoding
+
+On the tested helper, some 4K iPhone HEVC Main 10 clips fail when Strada tries to pass decoded frames through its CUDA video stage. The launcher prefers software HEVC decoding for the verified `2026.12.3-1` proxy runtime (`61db8a5bd41f4450`). Install and update still fetch the latest stable release automatically. Other releases and stock helper installs keep their usual decoder preferences.
+
+The compatibility setting is:
+
+```ini
+[Service]
+Environment=GST_PLUGIN_FEATURE_RANK=avdec_h265:512,nvh265dec:0
+```
+
+This preference applies to HEVC decoding for the whole helper and can increase CPU usage. Both tested camera originals then produced proxies with NVENC. The stereo AAC track works, and the extra APAC spatial track is omitted from the proxy. An explicit `GST_PLUGIN_FEATURE_RANK` in a systemd drop-in takes precedence. Set `Environment="GST_PLUGIN_FEATURE_RANK="` with `systemctl edit strada-agent.service` and restart the service to restore GStreamer's built-in ranking. [GStreamer decoder ranking](https://gstreamer.freedesktop.org/documentation/gstreamer/running.html#gst_plugin_feature_rank)
+
 ## Why Create Proxies appears
 
 The tested Windows helper removes its proxy-encoding capability during startup. The Mac uses the reported capability to decide whether to display **Create Proxies**. The compatibility patch preserves this capability for the exact helper SHA-256 it was tested against. It changes a single branch and leaves Strada’s regular authentication and request handling in place. The installer keeps the original executable beside a patched runtime.
