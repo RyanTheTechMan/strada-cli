@@ -116,6 +116,7 @@ if [[ ! -f $marker ]]; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         wine64 libwine wine64-tools libwine-dev xvfb xauth procps util-linux coreutils \
         ca-certificates curl python3 unzip xz-utils \
+        gstreamer1.0-plugins-base gstreamer1.0-plugins-ugly gstreamer1.0-libav \
         gcc g++ libc6-dev make binutils bison flex patch gettext gcc-mingw-w64-x86-64-posix \
         meson ninja-build
 fi

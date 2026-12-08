@@ -60,6 +60,8 @@ case "${1:-run}" in
         exec xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' "$launcher" serve-wine
         ;;
     serve-wine)
+        # Wine's certificate revocation cache needs the service profile's LocalLow folder.
+        mkdir -p -- "$WINEPREFIX/drive_c/users/$(id -un)/AppData/LocalLow"
         if [ -n "$windows_dns_hostname" ]; then
             case "$windows_dns_hostname" in
                 -*|*-|*[!a-zA-Z0-9-]*)
@@ -84,7 +86,8 @@ case "${1:-run}" in
         ;;
     wait-ready)
         for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            if timeout 3 "$wine" ./strada-helper.exe helper --socket '\\.\pipe\tech.strada' health >/dev/null 2>&1; then
+            if response=$(timeout 3 "$wine" ./strada-helper.exe helper --socket '\\.\pipe\tech.strada' health 2>/dev/null) &&
+                printf '%s\n' "$response" | python3 -c 'import json, sys; sys.exit(not isinstance(json.load(sys.stdin), dict))' 2>/dev/null; then
                 exit 0
             fi
             sleep 1

@@ -92,7 +92,8 @@ installed_service_unit() {
 
 as_service_user() {
     # Match systemd by retaining supplementary groups with the selected primary group.
-    setpriv --reuid "$service_user" --regid "$service_group" --init-groups -- "$@"
+    setpriv --reuid "$service_user" --regid "$service_group" --init-groups -- \
+        env HOME="$state" USER="$service_user" LOGNAME="$service_user" "$@"
 }
 
 verify_service_identity() {
