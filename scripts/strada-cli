@@ -26,10 +26,12 @@ proxy_usage() {
     cat <<'USAGE'
 Usage: sudo strada-cli proxy create DIRECTORY [--resolution original|half|quarter]
                                             [--codec h265|av1|prores-proxy]
-                                            [--layout premiere|resolve|final-cut]
+                                            [--layout LAYOUT] [--destination DIRECTORY] [--subdir NAME]
        sudo strada-cli proxy status DIRECTORY
-       sudo strada-cli proxy layout DIRECTORY [premiere|resolve|final-cut]
+       sudo strada-cli proxy layout DIRECTORY [LAYOUT [--destination DIRECTORY] [--subdir NAME]]
 
+Layouts: premiere, resolve, final-cut, mirrored, custom.
+Custom accepts either optional setting independently. Use an existing shared directory for --destination.
 Create defaults to original resolution, H.265, and Premiere layout.
 This command requires the optional private proxy client.
 USAGE
@@ -87,46 +89,52 @@ run_as_strada() {
 }
 
 proxy_command() {
-    local action=${1:-} directory=${2:-} resolution=original codec=h265 layout=
+    local action=${1:-} directory=${2:-} resolution=original codec=h265 layout= destination= subdir=
     [[ $directory = /* ]] || fail 'Supply an absolute directory path. See strada-cli proxy --help.'
     shift 2
     case "$action" in
-        create)
-            layout=premiere
-            while (( $# )); do
-                [[ $# -ge 2 ]] || fail "Missing value for $1."
-                case "$1" in
-                    --resolution) resolution=$2 ;;
-                    --codec) codec=$2 ;;
-                    --layout) layout=$2 ;;
-                    *) fail "Unknown proxy option: $1." ;;
-                esac
-                shift 2
-            done
-            ;;
+        create) layout=premiere ;;
         status) [[ $# = 0 ]] || fail 'Usage: strada-cli proxy status DIRECTORY.' ;;
         layout)
-            [[ $# -le 1 ]] || fail 'Usage: strada-cli proxy layout DIRECTORY [LAYOUT].'
             if (( $# )); then
                 [[ -n $1 ]] || fail 'Supply a layout name.'
                 layout=$1
+                shift
             fi
             ;;
         *) fail 'Unknown proxy subcommand. See strada-cli proxy --help.' ;;
     esac
+    while (( $# )); do
+        [[ $# -ge 2 && -n $2 ]] || fail "Missing value for $1."
+        case "$1" in
+            --resolution) [[ $action = create ]] || fail 'Resolution is only set when creating a job.'; resolution=$2 ;;
+            --codec) [[ $action = create ]] || fail 'Codec is only set when creating a job.'; codec=$2 ;;
+            --layout) [[ $action = create ]] || fail 'Pass the layout name after DIRECTORY.'; layout=$2 ;;
+            --destination) [[ $2 = /* ]] || fail 'Supply an absolute destination path.'; destination=$2 ;;
+            --subdir) subdir=$2 ;;
+            *) fail "Unknown proxy option: $1." ;;
+        esac
+        shift 2
+    done
     case "$resolution" in original|half|quarter) ;; *) fail 'Resolution must be original, half, or quarter.' ;; esac
     case "$codec" in h265|av1|prores-proxy) ;; *) fail 'Codec must be h265, av1, or prores-proxy.' ;; esac
-    case "$layout" in premiere|resolve|final-cut) ;; '') [[ $action != create ]] || fail 'Supply a layout name.' ;; *) fail 'Layout must be premiere, resolve, or final-cut.' ;; esac
+    case "$layout" in premiere|resolve|final-cut|mirrored|custom|'') ;; *) fail 'Layout must be premiere, resolve, final-cut, mirrored, or custom.' ;; esac
+    [[ $layout = custom || ( -z $destination && -z $subdir ) ]] || fail 'Use --destination and --subdir with Custom layout.'
+    if [[ -n $subdir ]]; then
+        case "$subdir" in
+            .|..|*[[:cntrl:]/\\:\*\?\"\<\>\|]*|*' '|*.) fail 'Supply a single Windows-compatible folder name for --subdir.' ;;
+        esac
+    fi
 
     local client=${config%/*}/proxy-client.exe
-    [[ -f $client && ! -L $client ]] || fail "Install a trusted proxy-v1 client at $client to use proxy commands."
+    [[ -f $client && ! -L $client ]] || fail "Install a trusted private proxy client at $client to use proxy commands."
     [[ $(stat -c '%u' -- "$client") = 0 ]] && [[ -z $(find "$client" -maxdepth 0 -perm /022 -print) ]] ||
         fail 'The proxy client must be owned by root and writable only by root.'
     if [[ $action = create || ( $action = layout && -n $layout ) ]]; then
         lock_deployment
     fi
     systemctl is-active --quiet "$unit" || fail 'Start the helper with strada-cli start.'
-    run_as_strada proxy "$client" "$action" "$directory" "$resolution" "$codec" "$layout"
+    run_as_strada proxy "$client" "$action" "$directory" "$resolution" "$codec" "$layout" "$destination" "$subdir"
 }
 
 show_status() {

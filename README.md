@@ -51,7 +51,15 @@ strada-cli proxy layout '/mnt/media/Project Test/Footage' resolve
 | --- | --- |
 | Resolution | `original`, `half` (1920×1080 for UHD 4K), `quarter` (960×540 for UHD 4K) |
 | Codec | `h265`, `av1`, `prores-proxy` |
-| Virtual folder layout | `premiere`, `resolve`, `final-cut` |
+| Virtual folder layout | `premiere`, `resolve`, `final-cut`, `mirrored`, `custom` |
+
+Mirrored adds `_Proxies` to the source folder’s name and preserves the camera subfolders and file basenames inside it. With Custom, you can choose an existing shared destination, name the virtual subfolder, or set both. The default destination is the footage folder’s shared parent, or the footage folder itself when it is the share root. Strada supplies the default subfolder name. The generated files are still stored in the helper’s cache.
+
+```sh
+strada-cli proxy layout '/mnt/media/Project Test/Footage' mirrored
+strada-cli proxy layout '/mnt/media/Project Test/Footage' custom \
+  --destination '/mnt/media/Delivery' --subdir 'Review Proxies'
+```
 
 Resolution and codec apply when creating a job. Layout controls how the local helper presents the generated proxies. H.265 at Half resolution has been exercised on the tested helper. Codec and layout availability depend on the helper build and its encoders. [Proxy client requirements and command reference](docs/installation.md#configure-proxy-jobs)
 

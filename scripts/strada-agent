@@ -194,11 +194,77 @@ with open("strada-helper.exe", "rb") as helper:
             printf '%s\n' 'This Strada helper build is not supported by proxy commands.' >&2
             exit 2
         fi
-        if ! protocol=$(timeout 10 "$wine" "$client" proxy-v1 2>/dev/null) || [ "$protocol" != proxy-v1 ]; then
-            printf '%s\n' 'The installed private client does not implement the proxy-v1 interface.' >&2
+        case "$7" in mirrored|custom) required_protocol=proxy-v2 ;; *) required_protocol=proxy-v1 ;; esac
+        if ! protocol=$(timeout 10 "$wine" "$client" "$required_protocol" 2>/dev/null) || [ "$protocol" != "$required_protocol" ]; then
+            printf 'The installed private client does not implement the %s interface.\n' "$required_protocol" >&2
             exit 2
         fi
+        destination=${8:-}
+        subdir=${9:-}
+        if [ "$7" = custom ]; then
+            if [ -n "$destination" ] && { ! destination=$(realpath -e -- "$destination") ||
+                [ ! -d "$destination" ] || [ ! -r "$destination" ] || [ ! -x "$destination" ]; }; then
+                printf '%s\n' 'The proxy destination must be an existing directory accessible to the service user.' >&2
+                exit 2
+            fi
+            if ! destination=$(python3 - "$state/data/store.sqlite" "$directory" "$destination" <<'PY'
+from pathlib import Path
+import sqlite3
+import sys
+
+database, source = map(Path, sys.argv[1:3])
+requested = sys.argv[3]
+try:
+    with sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True) as connection:
+        roots = connection.execute("SELECT root FROM shared_root_identities").fetchall()
+    # The share command saves canonical paths. Avoid probing other, possibly offline shares.
+    shared = [Path(root[2:].replace("\\", "/")) for (root,) in roots if root[:3].lower() == "z:\\"]
+    if requested:
+        destination = Path(requested)
+    else:
+        destination = source.parent if any(source.parent.is_relative_to(root) for root in shared) else source
+    if not any(destination.is_relative_to(root) for root in shared):
+        sys.exit(1)
+    print(destination)
+except (OSError, RuntimeError, sqlite3.Error):
+    sys.exit(1)
+PY
+            ); then
+                printf '%s\n' 'The proxy destination must be within a folder shared by this helper.' >&2
+                exit 2
+            fi
+        fi
         path=$(windows_path "$directory")
+        if [ "$action" = layout ] && [ -z "$7" ]; then
+            # The running queue's layout RPC can lag behind its saved job settings.
+            if python3 - "$state/data/store.sqlite" "$path" <<'PY'
+from pathlib import Path
+import json
+import sqlite3
+import sys
+
+database, source = Path(sys.argv[1]), sys.argv[2]
+try:
+    with sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True) as connection:
+        row = connection.execute(
+            """SELECT layout, layout_custom_subdir, layout_destination_sri
+               FROM proxy_jobs WHERE source_path=? COLLATE NOCASE AND state='active'
+               ORDER BY created_at_unix DESC LIMIT 1""", (source,)
+        ).fetchone()
+    if row is None:
+        sys.exit(3)
+    layout, subdir, destination = row
+    destination_path = (destination or "").partition(":path:")[2]
+    print(json.dumps({"layout": {"directory": "custom", "final_cut": "final-cut"}.get(layout, layout),
+                      "subdir": subdir or "", "destination": destination_path}, ensure_ascii=False,
+                     sort_keys=True, separators=(",", ":")))
+except sqlite3.Error:
+    sys.exit(3)
+PY
+            then
+                exit 0
+            fi
+        fi
         case "$action" in
             create) set -- proxy-create "$path" "$5" "$6" "$7" ;;
             status) set -- proxy-status "$path" ;;
@@ -207,10 +273,12 @@ with open("strada-helper.exe", "rb") as helper:
                 ;;
             *) exit 2 ;;
         esac
+        if [ -n "$destination" ]; then set -- "$@" --destination "$(windows_path "$destination")"; fi
+        if [ -n "$subdir" ]; then set -- "$@" --subdir "$subdir"; fi
         exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll "$@"
         ;;
     *)
-        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|list|share DIRECTORY|unshare DIRECTORY|login CLIENT|logout CLIENT|proxy CLIENT ACTION DIRECTORY RESOLUTION CODEC LAYOUT]" >&2
+        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|list|share DIRECTORY|unshare DIRECTORY|login CLIENT|logout CLIENT|proxy CLIENT ACTION DIRECTORY RESOLUTION CODEC LAYOUT [DESTINATION] [SUBDIR]]" >&2
         exit 2
         ;;
 esac

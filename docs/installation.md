@@ -81,17 +81,22 @@ strada-cli unshare '/mnt/media/Project Test'
 
 ## Configure proxy jobs
 
-These commands require a separately supplied, trusted `proxy-v1` client at `/etc/strada-headless/proxy-client.exe`, owned by root and readable by the service account. The account client currently supplied for sign-in does not implement this interface. The proxy controls currently target the checksum-verified `2026.12.3-1` proxy-enabled helper.
+These commands require a separately supplied, trusted private client at `/etc/strada-headless/proxy-client.exe`, owned by root and readable by the service account. A client that supplies only the sign-in commands cannot manage proxies. The proxy controls currently target the checksum-verified `2026.12.3-1` proxy-enabled helper.
 
 ```sh
 strada-cli proxy create '/mnt/media/Project/Footage' --resolution half --codec h265 --layout premiere
 strada-cli proxy status '/mnt/media/Project/Footage'
 strada-cli proxy layout '/mnt/media/Project/Footage' resolve
+strada-cli proxy create '/mnt/media/Other Project/Footage' --layout mirrored
+strada-cli proxy layout '/mnt/media/Other Project/Footage' custom \
+  --destination '/mnt/media/Delivery' --subdir 'Review Proxies'
 ```
 
-Resolution accepts `original`, `half`, and `quarter`. For a 3840×2160 source, `half` requests 1920×1080 and `quarter` requests 960×540. Codec accepts `h265`, `av1`, and `prores-proxy`. Availability depends on the helper and its encoders. Layout accepts `premiere`, `resolve`, and `final-cut` and controls how the local helper presents virtual folders. Creating a job defaults to `original`, `h265`, and `premiere`.
+Resolution accepts `original`, `half`, and `quarter`. For a 3840×2160 source, `half` requests 1920×1080 and `quarter` requests 960×540. Codec accepts `h265`, `av1`, and `prores-proxy`. Availability depends on the helper and its encoders. Layout accepts `premiere`, `resolve`, `final-cut`, `mirrored`, and `custom`. Creating a job defaults to `original`, `h265`, and `premiere`.
 
-The proxy client must print `proxy-v1` and exit successfully when invoked with that argument alone. The CLI runs it under the service account with `-pipe PIPE -dll DLL` followed by `proxy-create WINDOWS_DIRECTORY RESOLUTION CODEC LAYOUT`, `proxy-status WINDOWS_DIRECTORY`, or `proxy-layout WINDOWS_DIRECTORY [LAYOUT]`. The client must reject attempts to create a job that already exists, and report unsupported formats or layouts before submitting a change. Reading or changing the layout uses the helper's layout operation and preserves the encoding job.
+Mirrored adds `_Proxies` to the source folder’s name and preserves its subfolders and file basenames. `--destination` sets where the Custom virtual folder appears and accepts an absolute path inside a folder shared by the same helper. `--subdir` sets its name. Both flags work independently with `--layout custom` on `proxy create` or `custom` on `proxy layout`. Without a destination, the CLI uses the footage folder’s parent if it is shared, or the footage folder itself when it is the share root. With no subfolder name, the helper uses its default. The helper's current Directory layout implements these options. The cache holds the generated files regardless of layout.
+
+The proxy client must print `proxy-v1` and exit successfully when invoked with that argument alone. Mirrored and Custom also require the `proxy-v2` handshake. The CLI runs the client under the service account with `-pipe PIPE -dll DLL` followed by `proxy-create WINDOWS_DIRECTORY RESOLUTION CODEC LAYOUT`, `proxy-status WINDOWS_DIRECTORY`, or `proxy-layout WINDOWS_DIRECTORY [LAYOUT]`. For Custom, it appends `--destination WINDOWS_DIRECTORY` and adds `--subdir NAME` if supplied. The client must reject attempts to create a job that already exists and report unsupported selections clearly. Reading or changing the layout uses the helper’s per-folder layout operation.
 
 ## Change cache storage
 
