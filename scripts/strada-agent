@@ -172,8 +172,45 @@ PY
         fi
         exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll "$1"
         ;;
+    proxy)
+        client=${2:?Supply the private proxy client.}
+        action=$3
+        directory=$(realpath -e -- "$4")
+        if [ ! -d "$directory" ] || [ ! -r "$directory" ] || [ ! -x "$directory" ]; then
+            printf '%s\n' 'The service user needs read and traversal access to the media directory.' >&2
+            exit 2
+        fi
+        if [ ! -f "$client" ] || [ ! -r "$client" ]; then
+            printf '%s\n' 'The proxy client must be readable by the service user.' >&2
+            exit 2
+        fi
+        manifest=/usr/local/libexec/strada-cli/patches/strada-proxy-capability.json
+        if ! python3 -c 'import hashlib, json, sys
+with open(sys.argv[1], "rb") as manifest:
+    supported = json.load(manifest)["patched_sha256"]
+with open("strada-helper.exe", "rb") as helper:
+    sys.exit(hashlib.file_digest(helper, "sha256").hexdigest() != supported)
+' "$manifest" 2>/dev/null; then
+            printf '%s\n' 'This Strada helper build is not supported by proxy commands.' >&2
+            exit 2
+        fi
+        if ! protocol=$(timeout 10 "$wine" "$client" proxy-v1 2>/dev/null) || [ "$protocol" != proxy-v1 ]; then
+            printf '%s\n' 'The installed private client does not implement the proxy-v1 interface.' >&2
+            exit 2
+        fi
+        path=$(windows_path "$directory")
+        case "$action" in
+            create) set -- proxy-create "$path" "$5" "$6" "$7" ;;
+            status) set -- proxy-status "$path" ;;
+            layout)
+                if [ -n "$7" ]; then set -- proxy-layout "$path" "$7"; else set -- proxy-layout "$path"; fi
+                ;;
+            *) exit 2 ;;
+        esac
+        exec "$wine" "$client" -pipe '\\.\pipe\tech.strada' -dll Strada.dll "$@"
+        ;;
     *)
-        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|list|share DIRECTORY|unshare DIRECTORY|login CLIENT|logout CLIENT]" >&2
+        printf '%s\n' "Usage: $0 [run|health|wait-ready|stop|list|share DIRECTORY|unshare DIRECTORY|login CLIENT|logout CLIENT|proxy CLIENT ACTION DIRECTORY RESOLUTION CODEC LAYOUT]" >&2
         exit 2
         ;;
 esac

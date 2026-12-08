@@ -79,6 +79,20 @@ strada-cli unshare '/mnt/media/Project Test'
 
 `strada-cli list` reads the helper’s local share records and can run while the helper is stopped. An offline share appears if its path is still in those records. The Mac app can show offline entries missing from this list. If you know the original Linux path, `strada-cli unshare DIRECTORY` can still remove such an entry.
 
+## Configure proxy jobs
+
+These commands require a separately supplied, trusted `proxy-v1` client at `/etc/strada-headless/proxy-client.exe`, owned by root and readable by the service account. The account client currently supplied for sign-in does not implement this interface. The proxy controls currently target the checksum-verified `2026.12.3-1` proxy-enabled helper.
+
+```sh
+strada-cli proxy create '/mnt/media/Project/Footage' --resolution half --codec h265 --layout premiere
+strada-cli proxy status '/mnt/media/Project/Footage'
+strada-cli proxy layout '/mnt/media/Project/Footage' resolve
+```
+
+Resolution accepts `original`, `half`, and `quarter`. For a 3840×2160 source, `half` requests 1920×1080 and `quarter` requests 960×540. Codec accepts `h265`, `av1`, and `prores-proxy`. Availability depends on the helper and its encoders. Layout accepts `premiere`, `resolve`, and `final-cut` and controls how the local helper presents virtual folders. Creating a job defaults to `original`, `h265`, and `premiere`.
+
+The proxy client must print `proxy-v1` and exit successfully when invoked with that argument alone. The CLI runs it under the service account with `-pipe PIPE -dll DLL` followed by `proxy-create WINDOWS_DIRECTORY RESOLUTION CODEC LAYOUT`, `proxy-status WINDOWS_DIRECTORY`, or `proxy-layout WINDOWS_DIRECTORY [LAYOUT]`. The client must reject attempts to create a job that already exists, and report unsupported formats or layouts before submitting a change. Reading or changing the layout uses the helper's layout operation and preserves the encoding job.
+
 ## Change cache storage
 
 ```sh

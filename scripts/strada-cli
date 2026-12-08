@@ -13,6 +13,7 @@ Usage: sudo strada-cli COMMAND [ARGUMENTS]
   unshare DIRECTORY       Stop sharing a media directory
   list                    List locally saved shared folders
   cache [path|set|move]    Show, set, or move the helper cache
+  proxy SUBCOMMAND        Create proxy jobs, check progress, or change their layout
   status                  Show helper health and connection status
   start | stop | restart  Control the local Strada service
   logs [--follow]         Show recent service logs
@@ -21,10 +22,23 @@ Use absolute paths for a media directory or a local account client.
 USAGE
 }
 
+proxy_usage() {
+    cat <<'USAGE'
+Usage: sudo strada-cli proxy create DIRECTORY [--resolution original|half|quarter]
+                                            [--codec h265|av1|prores-proxy]
+                                            [--layout premiere|resolve|final-cut]
+       sudo strada-cli proxy status DIRECTORY
+       sudo strada-cli proxy layout DIRECTORY [premiere|resolve|final-cut]
+
+Create defaults to original resolution, H.265, and Premiere layout.
+This command requires the optional private proxy client.
+USAGE
+}
+
 command=${1:-help}
 case "$command" in
     -h|--help|help) usage; exit 0 ;;
-    update|cache) ;;
+    update|cache|proxy) ;;
     status|list|start|stop|restart) [[ $# = 1 ]] || { usage >&2; exit 2; } ;;
     rename) [[ $# = 2 ]] || { usage >&2; exit 2; } ;;
     share|unshare) [[ $# = 2 && $2 = /* ]] || { usage >&2; exit 2; } ;;
@@ -33,6 +47,11 @@ case "$command" in
     *) usage >&2; exit 2 ;;
 esac
 shift
+
+if [[ $command = proxy && ( $# = 0 || ${1:-} = help || ${1:-} = -h || ${1:-} = --help ) ]]; then
+    proxy_usage
+    exit 0
+fi
 
 if [[ ( $command = update || $command = cache ) && ( ${1:-} = -h || ${1:-} = --help ) ]]; then
     help_only=true
@@ -65,6 +84,49 @@ run_as_strada() {
         --property=User="$service_user" --property=Group="$service_group" --property=NoNewPrivileges=yes \
         --property=EnvironmentFile="$config" \
         "$launcher" "$@"
+}
+
+proxy_command() {
+    local action=${1:-} directory=${2:-} resolution=original codec=h265 layout=
+    [[ $directory = /* ]] || fail 'Supply an absolute directory path. See strada-cli proxy --help.'
+    shift 2
+    case "$action" in
+        create)
+            layout=premiere
+            while (( $# )); do
+                [[ $# -ge 2 ]] || fail "Missing value for $1."
+                case "$1" in
+                    --resolution) resolution=$2 ;;
+                    --codec) codec=$2 ;;
+                    --layout) layout=$2 ;;
+                    *) fail "Unknown proxy option: $1." ;;
+                esac
+                shift 2
+            done
+            ;;
+        status) [[ $# = 0 ]] || fail 'Usage: strada-cli proxy status DIRECTORY.' ;;
+        layout)
+            [[ $# -le 1 ]] || fail 'Usage: strada-cli proxy layout DIRECTORY [LAYOUT].'
+            if (( $# )); then
+                [[ -n $1 ]] || fail 'Supply a layout name.'
+                layout=$1
+            fi
+            ;;
+        *) fail 'Unknown proxy subcommand. See strada-cli proxy --help.' ;;
+    esac
+    case "$resolution" in original|half|quarter) ;; *) fail 'Resolution must be original, half, or quarter.' ;; esac
+    case "$codec" in h265|av1|prores-proxy) ;; *) fail 'Codec must be h265, av1, or prores-proxy.' ;; esac
+    case "$layout" in premiere|resolve|final-cut) ;; '') [[ $action != create ]] || fail 'Supply a layout name.' ;; *) fail 'Layout must be premiere, resolve, or final-cut.' ;; esac
+
+    local client=${config%/*}/proxy-client.exe
+    [[ -f $client && ! -L $client ]] || fail "Install a trusted proxy-v1 client at $client to use proxy commands."
+    [[ $(stat -c '%u' -- "$client") = 0 ]] && [[ -z $(find "$client" -maxdepth 0 -perm /022 -print) ]] ||
+        fail 'The proxy client must be owned by root and writable only by root.'
+    if [[ $action = create || ( $action = layout && -n $layout ) ]]; then
+        lock_deployment
+    fi
+    systemctl is-active --quiet "$unit" || fail 'Start the helper with strada-cli start.'
+    run_as_strada proxy "$client" "$action" "$directory" "$resolution" "$codec" "$layout"
 }
 
 show_status() {
@@ -170,6 +232,10 @@ case "$command" in
         ;;
     cache)
         exec "$repo_dir/scripts/cache-strada.sh" "$@"
+        ;;
+    proxy)
+        proxy_command "$@"
+        exit 0
         ;;
     start|stop|restart)
         lock_deployment
